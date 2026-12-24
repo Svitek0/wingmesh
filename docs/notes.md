@@ -1127,4 +1127,4 @@ Celé letadlo v mřížce by mělo na hloubku křídla asi 20 buněk a na jeho t
 
 **V tunelu se profil neupravuje** (Martin, 2026-12-24). Nebylo by jasné, jestli se změna uloží místo jeho profilu, nebo je jen na zkoušku. Airfoils je na tvorbu, tunel na testování. Tím je 2D hotové, tlačítko z dílny už existuje.
 
-**Zbývá:** rozhodnutí o 3D. Nevyzkoušené: Safari, skutečný telefon, slabší grafická karta (má si sama vzít hrubší mřížku).
+**Zbývá:** rozhodnutí o 3D. Vyšlo to 2026-12-24 ve verzi 1.1. Martin tunel vyzkoušel na telefonu a ve Firefoxu, obojí funguje. Firefox na Linuxu WebGPU nemá a aplikace to tam správně napíše. Nevyzkoušené zůstává Safari na počítači a slabší grafická karta (má si sama vzít hrubší mřížku).
