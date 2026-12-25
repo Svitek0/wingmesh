@@ -310,9 +310,14 @@ export function createFoilScreen(
   const observer = new ResizeObserver(() => {
     if (element.hidden) return;
     draw();
-    for (const box of [pressure, ...polars]) box?.draw();
+    drawCharts();
   });
   observer.observe(charts);
+
+  /** Fits all charts to their places. A new chart in the same row makes the others narrower and the row stays as tall, so the observer does not notice. */
+  function drawCharts(): void {
+    for (const box of [pressure, ...polars]) box?.draw();
+  }
 
   // What can be chosen.
 
@@ -590,7 +595,7 @@ export function createFoilScreen(
     else {
       pressure = chart(spec, owner);
       charts.prepend(pressure.element);
-      pressure.draw();
+      drawCharts();
     }
   });
   const owner = {
@@ -748,7 +753,7 @@ export function createFoilScreen(
     else {
       polars = specs.map((spec) => chart(spec, owner));
       charts.append(...polars.map((box) => box.element));
-      polars.forEach((box) => box.draw());
+      drawCharts();
     }
   }
 
