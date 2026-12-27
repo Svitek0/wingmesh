@@ -8,3 +8,4 @@ dist
 # Python scripts
 __pycache__
 .venv
+.claude/
