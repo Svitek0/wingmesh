@@ -9,3 +9,5 @@ dist
 __pycache__
 .venv
 .claude/
+CLAUDE.md
+SPEC.md
