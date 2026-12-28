@@ -1,5 +1,6 @@
 import { type Design, LIMITS, type PartDesign } from '../core/design.ts';
 import { GRAVITY } from '../core/air.ts';
+import { arealDensities, surfaceMasses, type SurfacePart } from '../core/designModel.ts';
 import * as units from '../core/units.ts';
 import type { Vec3 } from '../core/vec3.ts';
 
@@ -46,6 +47,9 @@ export interface Field {
   get(design: Design): number;
   /** Returns a changed copy. The original stays in the undo history. */
   set(design: Design, value: number): Design;
+  /** True when the number only follows from another one that was typed. */
+  follows?(design: Design): boolean;
+  note?: string;
 }
 
 type Section = 'wing' | 'tail' | 'fin' | 'fuselage' | 'motor';
@@ -84,7 +88,6 @@ export const wingFields: Field[] = [
   wing('dihedral', 'Dihedral', deg),
   wing('incidence', 'Incidence', deg),
   wing('twist', 'Tip twist', deg),
-  wing('arealDensity', 'Weight per area', density),
 ];
 
 const aileron = (key: keyof typeof LIMITS.aileron, label: string): Field => ({
@@ -113,7 +116,6 @@ export const tailFields: Field[] = [
   tail('sweep', 'Sweep', deg),
   tail('incidence', 'Incidence', deg),
   movingPart(tail('hinge', 'Elevator chord', percent)),
-  tail('arealDensity', 'Weight per area', density),
 ];
 
 const finShape = [
@@ -121,7 +123,6 @@ const finShape = [
   fin('rootChord', 'Bottom chord', mm),
   fin('tipChord', 'Top chord', mm),
   fin('sweep', 'Sweep', deg),
-  fin('arealDensity', 'Weight per area', density),
 ];
 export const finFields: Record<'fuselage' | 'wingtips', Field[]> = {
   fuselage: [
@@ -131,6 +132,46 @@ export const finFields: Record<'fuselage' | 'wingtips', Field[]> = {
     movingPart(fin('hinge', 'Rudder chord', percent)),
   ],
   wingtips: [fin('x', 'Behind tip', mm), fin('z', 'Above tip', mm), ...finShape],
+};
+
+/**
+ * The weight of a surface can be typed both ways. The number typed last is the one in the design,
+ * so it stays when the shape changes, and the other one follows from it.
+ */
+function weightFields(part: SurfacePart, total = 'Total weight'): Field[] {
+  const change = (design: Design, values: { arealDensity?: number; mass: number | undefined }): Design => ({
+    ...design,
+    [part]: { ...design[part], ...values },
+  });
+  const isWeighed = (design: Design) => design[part]?.mass !== undefined;
+  const note = 'Type either weight. It stays when the shape changes, the other one follows.';
+  return [
+    {
+      label: 'Weight per area',
+      unit: density,
+      range: LIMITS[part].arealDensity,
+      get: (design) => arealDensities(design)[part],
+      set: (design, arealDensity) => change(design, { arealDensity, mass: undefined }),
+      follows: isWeighed,
+      note,
+    },
+    {
+      label: total,
+      unit: g,
+      range: LIMITS.surface.mass,
+      get: (design) => surfaceMasses(design)[part],
+      set: (design, mass) => change(design, { mass }),
+      follows: (design) => !isWeighed(design),
+      note,
+    },
+  ];
+}
+
+export const wingWeightFields = weightFields('wing');
+export const tailWeightFields = weightFields('tail');
+export const finWeightFields: Record<'fuselage' | 'wingtips', Field[]> = {
+  fuselage: weightFields('fin'),
+  wingtips: weightFields('fin', 'Weight of both'),
 };
 
 export const elevatorField: Field = {

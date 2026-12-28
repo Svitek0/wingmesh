@@ -1,16 +1,19 @@
-import { expect, test } from 'vitest';
-import { parseDesign, serializeDesign } from '../core/design.ts';
+import { describe, expect, test } from 'vitest';
+import { type Design, parseDesign, serializeDesign } from '../core/design.ts';
 import { flyingWing, trainer } from '../core/templates.ts';
 import {
   aileronFields,
   elevatorField,
   type Field,
   finFields,
+  finWeightFields,
   fuselageFields,
   motorFields,
   partFields,
   tailFields,
+  tailWeightFields,
   wingFields,
+  wingWeightFields,
 } from './fields.ts';
 
 const all: [string, Field][] = Object.entries({
@@ -22,6 +25,9 @@ const all: [string, Field][] = Object.entries({
   motor: motorFields,
   part: partFields(2),
   elevator: [elevatorField],
+  'wing weight': wingWeightFields.slice(0, 1),
+  'tail weight': tailWeightFields.slice(0, 1),
+  'fin weight': finWeightFields.fuselage.slice(0, 1),
 }).flatMap(([group, fields]) => fields.map((field): [string, Field] => [`${group}: ${field.label}`, field]));
 
 test.each(all)('%s writes the number it reads and nothing else', (_, field) => {
@@ -42,6 +48,37 @@ test.each(all)('%s writes the number it reads and nothing else', (_, field) => {
   // Both ends of the range survive saving and loading.
   if (field.label.includes('half span')) return; // these two also limit each other
   for (const end of field.range) expect(() => parseDesign(serializeDesign(field.set(trainer, end)))).not.toThrow();
+});
+
+describe.each([
+  ['wing', wingWeightFields],
+  ['tail', tailWeightFields],
+  ['fin', finWeightFields.fuselage],
+] as const)('weight of the %s', (part, [perArea, total]) => {
+  const longer = (design: Design): Design => ({ ...design, [part]: { ...design[part]!, rootChord: 1.3 * design[part]!.rootChord } });
+
+  test('the total one stays when the shape changes', () => {
+    const design = total.set(trainer, 0.3);
+    expect(total.get(design)).toBeCloseTo(0.3, 12);
+    expect([perArea.follows!(design), total.follows!(design)]).toEqual([true, false]);
+    expect(total.get(longer(design))).toBeCloseTo(0.3, 12);
+    expect(perArea.get(longer(design))).toBeLessThan(perArea.get(design));
+  });
+
+  test('the one per area stays when it was typed last', () => {
+    const design = perArea.set(total.set(trainer, 0.3), 0.7);
+    expect(perArea.get(design)).toBeCloseTo(0.7, 12);
+    expect([perArea.follows!(design), total.follows!(design)]).toEqual([false, true]);
+    expect(perArea.get(longer(design))).toBeCloseTo(0.7, 12);
+    expect(total.get(longer(design))).toBeGreaterThan(total.get(design));
+  });
+
+  test('both ends of the range survive saving and loading', () => {
+    for (const mass of total.range) {
+      const design = total.set(trainer, mass);
+      expect(parseDesign(serializeDesign(design))).toEqual(design);
+    }
+  });
 });
 
 test('the moving chord is what lies behind the hinge', () => {

@@ -22,6 +22,8 @@ interface Panel {
   airfoil: Airfoil;
   /** Mass per surface area [kg/m^2]. 1 g/dm^2 is 0.1 kg/m^2. */
   arealDensity: number;
+  /** Of the whole surface, both halves [kg]. When it is known, `arealDensity` does not count. */
+  mass?: number;
 }
 
 export interface WingDesign extends Panel {
@@ -126,6 +128,8 @@ export const LIMITS = {
   fin: { ...panel, x: POSITION, z: POSITION, height: [0.02, 1.5], hinge: [0, 0.95] },
   fuselage: { x: POSITION, z: POSITION, length: [0.05, 5], width: [0.005, 1], height: [0.005, 1], mass: [0, 20] },
   motor: { thrust: [0, 200], topSpeed: [2, 100] },
+  /** Known mass of a whole surface. Not every design has it, so it is not among the others. */
+  surface: { mass: [0, 20] },
   part: { mass: [0, 20], position: POSITION, size: [0, 2] },
 } satisfies {
   design: Limits<Design>;
@@ -135,6 +139,7 @@ export const LIMITS = {
   fin: Limits<FinDesign>;
   fuselage: Limits<FuselageDesign>;
   motor: Limits<MotorDesign>;
+  surface: Record<'mass', Range>;
   part: Record<string, Range>;
 };
 
@@ -168,6 +173,7 @@ export function parseDesign(text: string): Design {
     ...numbers(design, 'design', LIMITS.design),
     wing: {
       ...numbers(wing, 'wing', LIMITS.wing),
+      ...knownMass(wing, 'wing'),
       airfoil: airfoil(wing, 'wing'),
       aileron: optional(object(wing, 'wing').aileron, (value) => {
         const aileron = numbers(value, 'wing.aileron', LIMITS.aileron);
@@ -175,9 +181,14 @@ export function parseDesign(text: string): Design {
         return aileron;
       }),
     },
-    tail: optional(tail, (value) => ({ ...numbers(value, 'tail', LIMITS.tail), airfoil: airfoil(value, 'tail') })),
+    tail: optional(tail, (value) => ({
+      ...numbers(value, 'tail', LIMITS.tail),
+      ...knownMass(value, 'tail'),
+      airfoil: airfoil(value, 'tail'),
+    })),
     fin: optional(fin, (value) => ({
       ...numbers(value, 'fin', LIMITS.fin),
+      ...knownMass(value, 'fin'),
       airfoil: airfoil(value, 'fin'),
       place: oneOf(object(value, 'fin').place, ['fuselage', 'wingtips'], 'fin.place'),
     })),
@@ -222,6 +233,12 @@ function numbers<K extends string>(value: unknown, path: string, limits: Record<
   const source = object(value, path);
   const entries = Object.entries<Range>(limits).map(([key, range]) => [key, number(source[key], `${path}.${key}`, range)]);
   return Object.fromEntries(entries) as Record<K, number>;
+}
+
+/** Files from before it could be typed have none. */
+function knownMass(value: unknown, path: string): { mass?: number } {
+  const { mass } = object(value, path);
+  return mass === undefined ? {} : { mass: number(mass, `${path}.mass`, LIMITS.surface.mass) };
 }
 
 function vector(value: unknown, path: string, range: Range): Vec3 {

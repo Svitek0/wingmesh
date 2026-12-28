@@ -16,6 +16,7 @@ export const FIN = 'Vertical tail';
 export interface DesignSurface {
   surface: LiftingSurface;
   airfoil: Airfoil;
+  /** Mass per surface area, also when the design has the mass of the whole surface [kg/m^2]. */
   arealDensity: number;
 }
 
@@ -60,7 +61,7 @@ function finSurface(fin: FinDesign, wing: WingDesign): DesignSurface {
 
 function build(
   name: string,
-  { rootChord, tipChord, airfoil, arealDensity }: WingDesign | TailDesign | FinDesign,
+  { rootChord, tipChord, airfoil, arealDensity, mass }: WingDesign | TailDesign | FinDesign,
   root: Vec3,
   tip: Vec3,
   [rootIncidence, tipIncidence]: [number, number],
@@ -72,7 +73,14 @@ function build(
     { leadingEdge: root, chord: rootChord, incidence: rootIncidence, meanLine },
     { leadingEdge: tip, chord: tipChord, incidence: tipIncidence, meanLine },
   ];
-  return { surface: { name, sections, mirrored, controls }, airfoil, arealDensity };
+  // Measured along the surface, so dihedral makes it larger than from above.
+  const width = Math.hypot(tip[1] - root[1], tip[2] - root[2]);
+  const area = ((rootChord + tipChord) / 2) * width * (mirrored ? 2 : 1);
+  return {
+    surface: { name, sections, mirrored, controls },
+    airfoil,
+    arealDensity: mass === undefined ? arealDensity : mass / area,
+  };
 }
 
 /** Geometry for the solver. The coefficients refer to the wing seen from above. */
@@ -142,14 +150,23 @@ function cutWhereOthersMeet(fin: LiftingSurface, surfaces: readonly LiftingSurfa
 export const meanChord = (root: number, tip: number): number =>
   ((2 / 3) * (root * root + root * tip + tip * tip)) / (root + tip);
 
-/** Mass of the wing, the tail and the fin, which the user enters only as mass per area. */
-export function surfaceMasses(design: Design): Record<'wing' | 'tail' | 'fin', number> {
+export type SurfacePart = 'wing' | 'tail' | 'fin';
+const PART_OF = { [WING]: 'wing', [TAIL]: 'tail', [FIN]: 'fin' } as const satisfies Record<string, SurfacePart>;
+
+/** Mass of the wing, the tail and the fin. The user enters either this or the mass per area. */
+export function surfaceMasses(design: Design): Record<SurfacePart, number> {
   const masses = { wing: 0, tail: 0, fin: 0 };
-  const key = { [WING]: 'wing', [TAIL]: 'tail', [FIN]: 'fin' } as const;
   for (const surface of designSurfaces(design)) {
-    for (const { mass } of surfaceComponents(surface)) masses[key[surface.surface.name as keyof typeof key]] += mass;
+    for (const { mass } of surfaceComponents(surface)) masses[PART_OF[surface.surface.name as keyof typeof PART_OF]] += mass;
   }
   return masses;
+}
+
+/** Mass per area of the wing, the tail and the fin [kg/m^2]. */
+export function arealDensities(design: Design): Record<SurfacePart, number> {
+  const densities = { wing: 0, tail: 0, fin: 0 };
+  for (const { surface, arealDensity } of designSurfaces(design)) densities[PART_OF[surface.name as keyof typeof PART_OF]] = arealDensity;
+  return densities;
 }
 
 /** Everything that has mass. Surfaces are cut into strips of even mass per area. */

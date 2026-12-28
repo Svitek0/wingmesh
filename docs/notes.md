@@ -1128,3 +1128,9 @@ Celé letadlo v mřížce by mělo na hloubku křídla asi 20 buněk a na jeho t
 **V tunelu se profil neupravuje** (Martin, 2026-12-24). Nebylo by jasné, jestli se změna uloží místo jeho profilu, nebo je jen na zkoušku. Airfoils je na tvorbu, tunel na testování. Tím je 2D hotové, tlačítko z dílny už existuje.
 
 **Zbývá:** rozhodnutí o 3D. Vyšlo to 2026-12-24 ve verzi 1.1. Martin tunel vyzkoušel na telefonu a ve Firefoxu, obojí funguje. Firefox na Linuxu WebGPU nemá a aplikace to tam správně napíše. Nevyzkoušené zůstává Safari na počítači a slabší grafická karta (má si sama vzít hrubší mřížku).
+
+## Hmotnost plochy oběma způsoby (2026-12-28)
+
+U křídla, výškovky a směrovky jde zadat buď hmotnost na plochu, nebo rovnou celková hmotnost. Přál si to Martin, protože kdo už letadlo má, ten si díl zváží. Platí to číslo, které se napsalo naposled, a drží i po změně rozměrů. To druhé se dopočítá a je šedé.
+
+V návrhu je to nepovinné `mass`. Když tam je, `arealDensity` se nepoužije a hustota vyjde jako `mass / plocha`. Plocha se měří podél povrchu, takže s ní počítá i vzepětí. Ploutve na koncích křídla se váží obě dohromady. Rozložení hmoty zůstává stejné jako předtím, rovnoměrně po ploše. Starší soubory a odkazy `mass` nemají a otevřou se beze změny.

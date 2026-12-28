@@ -24,6 +24,15 @@ describe('saved design', () => {
     expect(motor).toEqual({ thrust: 6, topSpeed: 20 });
   });
 
+  test('keeps the known mass of a surface', () => {
+    const weighed = { ...trainer, wing: { ...trainer.wing, mass: 0.2 }, tail: { ...trainer.tail!, mass: 0.02 }, fin: { ...trainer.fin!, mass: 0.01 } };
+    const back = parseDesign(serializeDesign(weighed));
+    expect(back).toEqual(weighed);
+    expect(parseDesign(serializeDesign(trainer)).wing).not.toHaveProperty('mass');
+    expect(() => parseDesign(changed((design) => (design.wing.mass = -0.1)))).toThrow('wing.mass must be a number from 0 to 20');
+    expect(() => parseDesign(changed((design) => (design.fin.mass = null)))).toThrow('fin.mass must be a number');
+  });
+
   test('drops fields it does not know', () => {
     const text = changed((design) => {
       design.extra = 1;

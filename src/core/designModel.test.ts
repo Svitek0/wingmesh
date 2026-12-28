@@ -5,6 +5,7 @@ import type { Design, FinDesign, WingDesign } from './design.ts';
 import {
   isTailInWing,
   meanChord,
+  arealDensities,
   surfaceMasses,
   thicknessOf,
   toAirplane,
@@ -185,6 +186,31 @@ describe('design to masses', () => {
     expect(wing).toBeCloseTo(0.12, 12);
     expect(tail).toBe(0);
     expect(finMass).toBeCloseTo(((0.15 * (0.13 + 0.09)) / 2) * 0.4, 12);
+  });
+
+  test('a surface with a known mass weighs exactly that, whatever its shape', () => {
+    for (const dihedral of [0, 0.2]) {
+      for (const span of [0.8, 1.7]) {
+        const design = wingOnly({ mass: 0.25, dihedral, span }, { ...fin, mass: 0.03, place: 'wingtips' });
+        expect(surfaceMasses(design).wing).toBeCloseTo(0.25, 12);
+        expect(surfaceMasses(design).fin).toBeCloseTo(0.03, 12); // both together
+      }
+    }
+  });
+
+  test('the same weight typed either way is the same airplane', () => {
+    const { wing, tail, fin: finMass } = surfaceMasses(trainer);
+    const weighed = {
+      ...trainer,
+      wing: { ...trainer.wing, arealDensity: 9, mass: wing },
+      tail: { ...trainer.tail!, arealDensity: 9, mass: tail },
+      fin: { ...trainer.fin!, arealDensity: 9, mass: finMass },
+    };
+    const [byArea, byMass] = [massOf(trainer), massOf(weighed)];
+    expect(byMass.mass).toBeCloseTo(byArea.mass, 12);
+    byMass.centerOfGravity.forEach((value, axis) => expect(value).toBeCloseTo(byArea.centerOfGravity[axis], 12));
+    for (const key of ['xx', 'yy', 'zz', 'xz'] as const) expect(byMass.inertia[key]).toBeCloseTo(byArea.inertia[key], 12);
+    expect(arealDensities(weighed).wing).toBeCloseTo(trainer.wing.arealDensity, 12);
   });
 
   test('moving the battery moves the center of gravity by its share of the mass', () => {

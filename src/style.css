@@ -698,6 +698,11 @@ summary {
   text-align: right;
 }
 
+/* Computed from another number until it is typed itself. */
+.row > input.follows:not(:focus) {
+  color: var(--quiet);
+}
+
 .row > input.invalid {
   border-color: var(--accent);
   background: var(--problem);

@@ -1,6 +1,5 @@
 import { airfoilIds, airfoilName, isAirfoilId } from '../core/airfoils.ts';
 import { type Design, PART_KINDS } from '../core/design.ts';
-import { surfaceMasses } from '../core/designModel.ts';
 import { trainer } from '../core/templates.ts';
 import { kgToG } from '../core/units.ts';
 import { createAbout } from './about.ts';
@@ -13,11 +12,14 @@ import {
   elevatorField,
   type Field,
   finFields,
+  finWeightFields,
   fuselageFields,
   motorFields,
   partFields,
   tailFields,
+  tailWeightFields,
   wingFields,
+  wingWeightFields,
 } from './fields.ts';
 
 /** Refreshes one control after the design changed somewhere else. */
@@ -61,11 +63,6 @@ function build(store: DesignStore, library: FoilLibrary, design: Design, updates
   const { wing, tail, fin, parts } = design;
   const rows = (fields: Field[]) => fields.map((field) => numberRow(store, field, updates));
   const change = (edit: (design: Design) => Design) => () => store.commit(edit(store.design));
-  const weight = (part: 'wing' | 'tail' | 'fin') => {
-    const text = el('output');
-    updates.push((design) => (text.textContent = `${Math.round(kgToG(surfaceMasses(design)[part]))} g`));
-    return row('Total weight', text);
-  };
   const airfoil = (part: 'wing' | 'tail' | 'fin') => {
     const list = el('select');
     list.onchange = () => {
@@ -115,9 +112,8 @@ function build(store: DesignStore, library: FoilLibrary, design: Design, updates
     group(
       'wing',
       'Wing',
-      ...rows(wingFields),
+      ...rows([...wingFields, ...wingWeightFields]),
       airfoil('wing'),
-      weight('wing'),
       toggle(tail ? 'Ailerons' : 'Elevons', wing.aileron !== null, (design, isOn) => ({
         ...design,
         wing: { ...design.wing, aileron: isOn ? trainer.wing.aileron : null },
@@ -128,13 +124,13 @@ function build(store: DesignStore, library: FoilLibrary, design: Design, updates
       'tail',
       'Horizontal tail',
       toggle('Has a tail', tail !== null, (design, isOn) => ({ ...design, tail: isOn ? trainer.tail : null })),
-      ...(tail ? [...rows(tailFields), airfoil('tail'), weight('tail')] : []),
+      ...(tail ? [...rows([...tailFields, ...tailWeightFields]), airfoil('tail')] : []),
     ),
     group(
       'fin',
       'Fin',
       toggle('Has a fin', fin !== null, (design, isOn) => ({ ...design, fin: isOn ? trainer.fin : null })),
-      ...(fin ? [row('Place', place), ...rows(finFields[fin.place]), airfoil('fin'), weight('fin')] : []),
+      ...(fin ? [row('Place', place), ...rows([...finFields[fin.place], ...finWeightFields[fin.place]]), airfoil('fin')] : []),
     ),
     group('trim', 'Trim', ...rows([elevatorField])),
     group('fuselage', 'Fuselage', ...rows(fuselageFields)),
@@ -214,10 +210,12 @@ function numberRow(store: DesignStore, field: Field, updates: Update[]): HTMLEle
     // Rounding -0.04 to one digit would show "-0.0".
     input.value = String(Number(unit.fromSi(field.get(design)).toFixed(unit.digits)) + 0);
   };
+  const showSource = (design: Design) => input.classList.toggle('follows', field.follows?.(design) ?? false);
   updates.push((design) => {
     if (document.activeElement !== input) show(design);
+    showSource(design);
   });
-  const limits = `${min} to ${max} ${unit.label}`;
+  const limits = `${min} to ${max} ${unit.label}${field.note ? `. ${field.note}` : ''}`;
   return row(field.label, input, el('span', { className: 'unit' }, unit.label), limits);
 }
 
