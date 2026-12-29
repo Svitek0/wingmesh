@@ -352,11 +352,17 @@ function improve(flow: FoilFlow, panels: Panels, { speed: calm, response, size }
     more(stagnation + 1, -sign * byPlace * moves[1]);
   };
   const finishRow = (row: Float64Array, value: number) => {
-    for (const [corner, factor] of bySpeed) {
-      const from = corner * size;
-      for (let j = 0; j < size; j++) row[j] += factor * response[from + j];
-      row[size] += factor * missing[corner];
+    // Up to four speeds in one pass, because most of the time goes into reading and writing the memory.
+    const corners = [...bySpeed.keys()];
+    const factors = [...bySpeed.values()];
+    for (let k = 0; k < corners.length; k += 4) {
+      const [a, b = 0, c = 0, d = 0] = factors.slice(k, k + 4);
+      const [first, second = first, third = first, fourth = first] = corners.slice(k, k + 4).map((corner) => corner * size);
+      for (let j = 0; j < size; j++) {
+        row[j] = row[j] + a * response[first + j] + b * response[second + j] + c * response[third + j] + d * response[fourth + j];
+      }
     }
+    corners.forEach((corner, k) => (row[size] += factors[k] * missing[corner]));
     bySpeed.clear();
     row[size] += value;
   };
@@ -383,7 +389,9 @@ function improve(flow: FoilFlow, panels: Panels, { speed: calm, response, size }
       thirdRows[i * width + j] = y * scale[1];
       thetaRows[i * width + j] = ((-rows[first][j] - factors[first][1] * y) / factors[first][0]) * scale[0];
     }
-    const largest = rows[last].subarray(0, size).reduce((most, value) => Math.max(most, Math.abs(value)), 0) || 1;
+    let largest = 0;
+    for (let j = 0; j < size; j++) largest = Math.max(largest, Math.abs(rows[last][j]));
+    largest ||= 1;
     for (let j = 0; j < size; j++) system[i * size + j] = rows[last][j] / largest;
     right[i] = -rows[last][size] / largest;
   };
