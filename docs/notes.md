@@ -1349,6 +1349,8 @@ Zatímco obrázek udělá jeden krok, jemná udělá čtyři. Pak si vymění hu
 
 (Řádek 192 je krátký běh od 9. do 18. hloubky.) Od 384 se výsledek skoro nemění, takže zbylý rozdíl není mřížkou. Bublina je delší než v řešiči profilů a odpor vyšší, při Re 50 000 o čtvrtinu, při 100 000 o 90 % (384) a 60 % (512): skutečná vrstva se po odlepení rozpadne do turbulence a tahle ve 2D nemůže. Aplikace to od Re 50 000 píše.
 
+**Oprava ze stejného dne:** pro odpor při Re 100 000 to neplatí, tam velkou část rozdílu dělala mřížka 384. Viz další část.
+
 **Proti článkům.** NACA 65(1)-412, Re 20 000, 8°: cd 0,068 místo dřívějších 0,103, v přesném výpočtu 0,056. cl 0,93, v přesném 1,03. 0° a 4° beze změny. NACA 0012, Re 5 000, 8°: 0,40 / 0,115 (článek 0,40 / 0,11). NACA 0012, Re 5 000, 20°: 1,08 / 0,51 přes 360 hloubek, článek 0,92 / 0,45. Minulých 0,98 bylo z 90 hloubek a úseky po 30 kolísají mezi 0,87 a 1,26, takže to bylo z části štěstí. Stall při Re 100 000 zůstává: 1,42 / 0,56, asi dvojnásobek skutečnosti.
 
 **Rychlost** na M5, hloubky za sekundu v aplikaci: 192 a 256 plné tempo 3,5, 384 1,0, 512 0,44, 768 0,12. Dřívějších 192 běželo 1,3. Dvě třetiny času bere jemná mřížka sama.
@@ -1361,3 +1363,48 @@ Zatímco obrázek udělá jeden krok, jemná udělá čtyři. Pak si vymění hu
 
 Při rozfoukávání je na okamžik vidět slabý obrys okénka. Rozdíl rychlostí je tam 0,01 % větru a v ustáleném větru zmizí.
 
+## Sedí nový tunel s literaturou? (2026-12-29)
+
+Martin: „nedokážu potvrdit jestli to je dobře, projdi zase studie a literaturu.“
+
+**Čím měřit.** Našla se studie, která dělá totéž co náš tunel: [Koning a kol., NASA, Journal of Aircraft 2023](https://rotorcraft.arc.nasa.gov/Publications/files/1.c037023.pdf) počítá profil Eppler 387 ve 2D, v čase a bez modelu turbulence, a srovnává to s výpočtem s krátkým rozpětím a s měřením v tunelu NASA Langley ([McGhee a kol., TM 4062, 1988](https://ntrs.nasa.gov/citations/19890001471)). Jejich 2D čísla má náš tunel trefit, protože řeší stejné rovnice. Měření trefit nemusí, tam je rozdíl mezi plochým a skutečným vzduchem.
+
+**Síly**, cl / cd. Naše jsou průměr od 12. do 30. hloubky (mřížka 384 do 36.):
+
+| E387 | náš 384 | náš 512 | publikované 2D | měření |
+| --- | --- | --- | --- | --- |
+| 2°, Re 60 000 | 0,629 / 0,029 | 0,604 / 0,026 | 0,687 / 0,032 | 0,559 / 0,032 |
+| 4°, Re 60 000 | 0,869 / 0,044 | 0,824 / 0,037 | 0,851 / 0,039 | 0,645 / 0,045 nebo 0,721 / 0,040 |
+| 6°, Re 60 000 | 0,994 / 0,051 | 0,968 / 0,040 | 0,975 až 0,984 / 0,040 až 0,043 | 0,661 / 0,064 nebo 0,939 / 0,039 |
+| 2°, Re 100 000 | 0,635 / 0,027 | 0,621 / 0,021 | 0,649 / 0,026 | 0,586 / 0,021 |
+| 4°, Re 100 000 | 0,846 / 0,033 | 0,815 / 0,027 | 0,820 / 0,030 | 0,778 / 0,023 |
+| 6°, Re 100 000 | 1,008 / 0,039 | 0,984 / 0,029 | 0,981 / 0,026 | 0,974 / 0,022 |
+
+Na mřížce 512 je vztlak do 4 % od publikovaného 2D (jen 2° při Re 60 000 o 12 % níž, mezi ním a měřením) a odpor do 20 %. Dvě hodnoty měření při Re 60 000 nejsou chyba: ve skutečném tunelu se proud mezi 3 a 7° sám přepínal mezi přilepeným a odlepeným.
+
+**Bublina**, x/c, Re 100 000, mřížka 512. Publikované 2D je odečtené z jejich obr. 21:
+
+| | konec, náš | konec, publikované 2D | konec, měření |
+| --- | --- | --- | --- |
+| 2° | 0,91 | 0,90 | 0,79 |
+| 4° | 0,83 | 0,82 | 0,73 |
+| 6° | 0,67 | 0,69 | 0,62 |
+
+Začátek (tření na povrchu klesne na nulu) máme dál: 4° při Re 100 000 0,48 místo 0,36, 6° při Re 60 000 0,35 místo asi 0,31. Tření je tam na dlouhém kusu skoro nulové, takže rozdíl jedné tisíciny posune průsečík o desetinu hloubky. Proč ta tisícina chybí, nevím. Průběh tření je jinak stejný (6°, Re 60 000): 0,0096 v desetině hloubky, oni 0,0094, u 0,42 obojí −0,0005, a sedí i malá druhá bublina uvnitř velké.
+
+**Co z toho plyne pro obraz.** Bublina existuje jen v průměru. V každém okamžiku jsou nad zadní částí profilu jednotlivé víry, které odplouvají, a proto vztlak skáče. Studie to popisuje stejně a jejich snímek vypadá jako náš.
+
+**Našla se chyba ve volbě mřížky.** Při Re 100 000 má vrstva u nosu na mřížce 384 jen asi dvě buňky a tunel ji udělal o polovinu tlustší, než má být (impulzní tloušťka v desetině hloubky 1,26 tisíciny, na 512 1,00, na 768 0,81, řešič profilů 0,67). Tlustší vrstva dá víc odporu:
+
+| E387, 6°, Re 100 000 | cl | cd | buněk ve vrstvě |
+| --- | --- | --- | --- |
+| 384 | 1,008 | 0,0389 | 6,1 |
+| 512 | 0,984 | 0,0291 | 8,1 |
+| 768 (kratší průměr) | 0,980 | 0,0284 | 12,1 |
+| publikované 2D | 0,981 | 0,0256 | |
+
+Hranice pro varování je proto 8 buněk místo 6 a při Re 100 000 se sama volí mřížka 512. Do Re 50 000 stačí 384. Cena: 0,44 hloubky za sekundu místo 1,0 na M5, takže ustálení trvá asi půl minuty místo 12 sekund. Pomalá karta si sama vezme hrubší.
+
+**Martinův případ**, NACA 4412, 4°, stejně dlouhý průměr: Re 50 000 na 384 0,833 / 0,049 a na 512 0,847 / 0,047, přilepí se v 0,91 na obou. Na mřížce tedy nezáleží. Re 100 000 na 512: 0,846 / 0,028, přilepí se v 0,82. Měření přímo pro NACA 4412 v těchto Re se přečíst nepodařilo (článek v Sadhana 49 i EPJ 114 automatické čtení odmítly), takže tu je oporou E387.
+
+**Varování o odporu** říkalo „asi dvakrát větší“, z toho ale velký kus dělala mřížka 384. Na dost jemné je odpor E387 proti měření o 0 až 30 % vyšší a u NACA 4412 proti řešiči profilů o 47 %. Teď tam je „až o polovinu“. Pro stall platí pořád dvojnásobek.

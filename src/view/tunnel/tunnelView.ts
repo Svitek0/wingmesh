@@ -26,15 +26,16 @@ const NEAR = { x: 1, y: 0.8125, length: 1.75, height: 0.875 };
 /** Fine cells along the chord that can be chosen. The largest cells are 16 times larger and must fit everywhere. */
 export const GRIDS = [192, 256, 384, 512, 768] as const;
 /**
- * Cells across the layer at the surface. With 5.7 the drag was a third above the one from a finer grid and the air did
- * not come back to the airfoil, with 6.1 it did, the lift was 4 % off and the drag 20 %. See the end of docs/notes.md.
+ * Cells across the layer at the surface. Eppler 387 at 6 degrees and Reynolds 100 000: with 6.1 the layer was too thick
+ * from the nose on and the drag was 37 % above the one with 12.1, with 8.1 only 2 %. See the end of docs/notes.md.
  */
-const FEWEST_CELLS = 6;
+const FEWEST_CELLS = 8;
 export const isFineEnough = (chord: number, reynolds: number): boolean => cellsInLayer(chord, reynolds) >= FEWEST_CELLS;
-/** These two run well on an average card. The first one is enough up to Reynolds 20 000. */
-const USUAL_GRIDS = [256, 384] as const;
+/** The first one is enough up to Reynolds 20 000, the second one up to 50 000 and the last one up to 100 000. */
+const USUAL_GRIDS = [256, 384, 512] as const;
+const FINEST_USUAL = USUAL_GRIDS[2];
 /** The grid for the air, until the user chooses another. */
-export const usualGrid = (reynolds: number): number => (isFineEnough(USUAL_GRIDS[0], reynolds) ? USUAL_GRIDS[0] : USUAL_GRIDS[1]);
+export const usualGrid = (reynolds: number): number => USUAL_GRIDS.find((grid) => isFineEnough(grid, reynolds)) ?? FINEST_USUAL;
 /** The least viscosity in the picture, in its own cells. See `coarseViscosity`. */
 const PICTURE_VISCOSITY = 0.0001;
 /**
@@ -162,7 +163,7 @@ export class TunnelView {
   /** Cells along the chord now. */
   chord: number = USUAL_GRIDS[0];
   /** The finest grid the card can keep up with, as far as is known. */
-  private most: number = USUAL_GRIDS[1];
+  private most: number = FINEST_USUAL;
   private run: { tunnel: GpuTunnel; chord: number; steps: number; textures: Textures; smoke: GPUBuffer; groups: ReturnType<typeof groupsOf> } | null = null;
   private perPicture = FIRST_STEPS;
   private slowPictures = 0;

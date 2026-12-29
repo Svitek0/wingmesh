@@ -23,8 +23,8 @@ export interface TunnelScreen {
 
 const SPEEDS = [1000, 2000, 5000, 10_000, 20_000, 50_000, 100_000];
 /**
- * From here on real air at the surface becomes turbulent, which the flat one cannot. The drag of NACA 4412 at 4 degrees
- * was a quarter above the one from Airfoils at 50 000. At 100 000 it was 90 % above on grid 384 and 60 % on 512.
+ * From here on real air at the surface becomes turbulent, which the flat one cannot. At 100 000 the drag of Eppler 387
+ * was up to 30 % above the one measured by NASA, and that of NACA 4412 a half above the one from Airfoils.
  */
 const TURBULENT = 50_000;
 /** Average drag that only a stalled airfoil has. */
@@ -203,7 +203,7 @@ export function createTunnelScreen(library: FoilLibrary): TunnelScreen {
             finer ? ` Take grid ${finer}. ` : ' ',
           ]
         : []),
-      ...(!isStalled && reynolds >= TURBULENT ? [el('strong', {}, 'Real air becomes turbulent here and this cannot, so the drag can be about twice too high.'), ' '] : []),
+      ...(!isStalled && reynolds >= TURBULENT ? [el('strong', {}, 'Real air becomes turbulent here and this cannot, so the drag can be up to a half too high.'), ' '] : []),
       isStalled ? '' : 'The flow is flat, so its swirls stay larger than real ones. ',
       `${wingLevel ? `The wing flies at Reynolds ${thousands(wingLevel)}, take` : 'Take'} the numbers for the airplane from Airfoils.`,
     );
@@ -325,6 +325,7 @@ const specOf = (readings: readonly Reading[]): ChartSpec => ({
   })),
 });
 
-const thousands = (value: number): string => `${Math.round(value / 1000)} 000`;
+/** The space does not let the number break over two lines. */
+const thousands = (value: number): string => `${Math.round(value / 1000)}\u00a0000`;
 const minus = (value: number, digits: number): string => (Math.abs(value) < 0.5 * 10 ** -digits ? 0 : value).toFixed(digits).replace('-', '−');
 const pair = (term: string, value: string) => el('div', {}, el('dt', {}, term), el('dd', {}, value));

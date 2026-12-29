@@ -23,5 +23,5 @@ test.each(GRIDS)('grid %i has a whole number of cells everywhere', (chord) => {
 });
 
 test('higher Reynolds numbers get a finer grid', () => {
-  expect([5000, 20_000, 50_000, 100_000].map(usualGrid)).toEqual([256, 256, 384, 384]);
+  expect([5000, 20_000, 50_000, 100_000].map(usualGrid)).toEqual([256, 256, 384, 512]);
 });
