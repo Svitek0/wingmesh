@@ -56,6 +56,13 @@ export function windAfter(steps: number, warmup: number): number {
   return warmup === 0 ? 1 : part * part * (3 - 2 * part);
 }
 
+/**
+ * Cells across the layer of air slowed down by the surface, at the trailing edge. On a plate it is `5c/√Re`
+ * thick (Blasius). Everything the airfoil feels goes through this layer, so a grid that is too coarse for it
+ * gives wrong forces however nice the picture is.
+ */
+export const cellsInLayer = (chord: number, reynolds: number): number => (5 * chord) / Math.sqrt(reynolds);
+
 /** How many times thicker the air is at the very end. */
 export const THICKEST = 60;
 

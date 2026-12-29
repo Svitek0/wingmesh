@@ -95,6 +95,8 @@ fn paint(at: Corner) -> @location(0) vec4f {
 
 const NOZZLE = 2.0;
 const HIDDEN = -100.0;
+/// Steps in one jump.
+const LONGEST_JUMP = 32.0;
 
 @compute @workgroup_size(64)
 fn blow(@builtin(global_invocation_id) id: vec3u) {
@@ -110,11 +112,14 @@ fn blow(@builtin(global_invocation_id) id: vec3u) {
     piece.x = NOZZLE;
     piece.y = (piece.w + 0.5) / look.lanes * look.size.y - 0.5;
   }
-  if (piece.x > HIDDEN) {
-    // Half a step to see where it goes, then the whole one with the wind from there.
-    let half_ = piece.xy + 0.5 * going * look.speed * flowAt(piece.xy).xy;
-    piece.x += going * look.speed * flowAt(half_).x;
-    piece.y += going * look.speed * flowAt(half_).y;
+  // In long jumps it would miss the turn around the nose.
+  let jumps = ceil(going / LONGEST_JUMP);
+  for (var n = 0.0; n < jumps && piece.x > HIDDEN; n += 1.0) {
+    // Half of the jump to see where it goes, then the whole one with the wind from there.
+    let way = going / jumps * look.speed;
+    let half_ = piece.xy + 0.5 * way * flowAt(piece.xy).xy;
+    piece.x += way * flowAt(half_).x;
+    piece.y += way * flowAt(half_).y;
     if (piece.x > look.size.x - 2.0 || flowAt(piece.xy).w > 0.6) {
       piece.x = HIDDEN;
     }

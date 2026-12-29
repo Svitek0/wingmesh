@@ -39,6 +39,10 @@ Grafy, model ploch a list návrhu jsou hotové ve fázi 8.
 - Vlastní adresa stránky (`#validation`), aby se na ni dalo odkázat z článku.
 - Srovnání bočních derivací a kmitání, až bude projekt se stabilitní analýzou (T7).
 
+## Tunel
+
+- Jemná mřížka jen kolem profilu a hrubá jinde. Buněk by bylo asi čtyřikrát míň, ale dlaždice by se musely po každém kroku zastavit na rozhraní, takže by zbylo zrychlení nejspíš dvakrát.
+
 ## Profily
 
 - Míchání dvou profilů v poměru (v XFLR5 Interpolate foils).

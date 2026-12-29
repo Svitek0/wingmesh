@@ -1,6 +1,6 @@
 import type { Force } from '../../core/tunnel/tunnel.ts';
 import { wallsOf } from '../../core/tunnel/walls.ts';
-import { GpuTunnel } from './gpuTunnel.ts';
+import { GpuTunnel, TOGETHER } from './gpuTunnel.ts';
 import pictureCode from './picture.wgsl?raw';
 
 type Point = readonly [x: number, y: number];
@@ -14,14 +14,24 @@ export const TUNNEL = { length: 5, height: 2.5, nose: 1.25 };
 const CALMING = 0.6;
 /** Airfoils turn around a quarter of the chord. */
 export const PIVOT = 0.25;
-/** Cells along the chord, from the best. A card that cannot keep up gets the next one. */
-const CHORDS = [192, 128, 96];
+/** Cells along the chord that can be chosen. */
+export const GRIDS = [96, 128, 192, 288, 384] as const;
+/** The first one. A card that cannot keep up gets a coarser one, unless the user has chosen. */
+export const USUAL_GRID = 192;
 /** Speed of the wind in cells per step. Around a stalled airfoil the air is four times faster, and 0.2 is safe for sure. */
 export const WIND = 0.06;
-/** Steps in one picture, and the least with which it is still worth watching. */
-const [MOST_STEPS, LEAST_STEPS] = [32, 10];
-/** Milliseconds of work in one picture. The rest of a sixtieth of a second is for the page. */
-const BUDGET = 11;
+/** Steps in one picture: at the beginning, and the least with which it is still worth watching. */
+const [FIRST_STEPS, LEAST_STEPS] = [16, 8];
+/** Chords of air in a second. A fast card could do ten times more, and nobody would see anything. */
+const PACE = 3.5;
+/** While the wind grows or the airfoil turns, both change after this many steps at most. */
+const CHANGE = 32;
+/** Pictures in which both ways of stepping are measured. */
+const TRIAL = 24;
+/** Longest time from asking for a picture until it is done, in milliseconds and in refreshes of the screen. */
+const [MOST_TIME, MOST_REFRESHES] = [20, 1.9];
+/** Milliseconds with the fewest steps after which the grid is too fine for the card. */
+const TOO_SLOW = 28;
 /** The airfoil turns so fast that its ends move by this part of the wind. */
 const TURNING = 0.15;
 /** Lines of smoke and pieces in each of them. */
@@ -73,6 +83,8 @@ export class TunnelView {
   onReading: (reading: Reading) => void = () => {};
   onTurn: (alpha: number) => void = () => {};
   onProblem: (message: string) => void = () => {};
+  /** The card was too slow and got a coarser grid. */
+  onGrid: (chord: number) => void = () => {};
 
   private readonly device: GPUDevice;
   private readonly canvas: HTMLCanvasElement;
@@ -84,11 +96,20 @@ export class TunnelView {
   private outline: readonly Point[] = [];
   private alpha = 0;
   private reynolds = 5000;
-  private level = 0;
+  private chosen: number | null = null;
+  /** Cells along the chord now. */
+  chord: number = USUAL_GRID;
   private run: { tunnel: GpuTunnel; chord: number; steps: number; textures: GPUTexture; smoke: GPUBuffer; groups: ReturnType<typeof groupsOf> } | null = null;
-  private perPicture = 16;
+  private perPicture = FIRST_STEPS;
   private slowPictures = 0;
-  private isBusy = false;
+  private trial = { pictures: 0, tiled: Infinity, plain: Infinity };
+  private drawnAt = 0;
+  private calledAt = 0;
+  /** Milliseconds between two refreshes of the screen. */
+  private refresh = 1000 / 60;
+  private drawnLook = '';
+  /** Pictures the card has not finished yet. */
+  private waiting = 0;
   private request = 0;
 
   /** Null when the browser has no graphics card for this. */
@@ -125,16 +146,13 @@ export class TunnelView {
     this.colors = { low: rgba(colors.low), middle: rgba(colors.middle), high: rgba(colors.high), smoke: rgba(colors.smoke, 0.55) };
   }
 
-  /** Cells along the chord now. */
-  get chord(): number {
-    return CHORDS[this.level];
-  }
-
   /** Starts with calm air and lets the wind grow. */
-  start(outline: readonly Point[], alpha: number, reynolds: number): void {
+  start(outline: readonly Point[], alpha: number, reynolds: number, chosen: number | null): void {
     this.outline = outline;
     this.alpha = this.wanted = alpha;
     this.reynolds = reynolds;
+    if (chosen !== this.chosen) this.chord = chosen ?? USUAL_GRID;
+    this.chosen = chosen;
     this.build();
     this.go();
   }
@@ -180,6 +198,9 @@ export class TunnelView {
     }
     const smoke = device.createBuffer({ size: pieces.byteLength, usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST });
     device.queue.writeBuffer(smoke, 0, pieces);
+    this.perPicture = FIRST_STEPS;
+    this.trial = { pictures: 0, tiled: Infinity, plain: Infinity };
+    this.drawnLook = '';
     this.run = { tunnel, chord, steps: 0, textures, smoke, groups: groupsOf(device, this.pipelines, { look: this.look, tunnel, textures, smoke, sampler: this.sampler }) };
     this.onTurn(this.alpha);
   }
@@ -207,30 +228,47 @@ export class TunnelView {
     this.alpha = Math.abs(left) <= most ? this.wanted : this.alpha + by;
     this.isTurning = by !== 0;
     this.putWalls(by / steps);
-    this.onTurn(this.alpha);
   }
 
-  private readonly frame = (): void => {
+  private readonly frame = (now: number): void => {
     this.request = requestAnimationFrame(this.frame);
     const { run, device } = this;
-    // The card still works on the last picture. Asking for more would only make a queue.
-    if (!run || this.isBusy) return;
-    const steps = this.isPaused ? 0 : this.perPicture;
-    if (steps > 0) this.turn(steps);
+    this.refresh = Math.min(this.refresh + 0.01, Math.max(now - this.calledAt, 4));
+    this.calledAt = now;
+    // One picture waits while the card works on another. Without it the card would rest for a while before every
+    // picture, and a card that rests slows itself down to save power: an M5 then makes a third of the steps it could.
+    // A card that is too slow anyway gets one at a time, so that something is left for the page. And so does the
+    // trial, or the time of one picture would contain a part of another.
+    const isAlone = this.perPicture === LEAST_STEPS || this.trial.pictures < TRIAL;
+    if (!run || this.waiting >= (isAlone ? 1 : 2)) return;
+    const most = (PACE * Math.min(now - this.drawnAt, 50) * run.chord) / WIND / 1000;
+    this.drawnAt = now;
+    const steps = this.isPaused ? 0 : TOGETHER * Math.max(LEAST_STEPS / TOGETHER, Math.round(Math.min(this.perPicture, most) / TOGETHER));
     this.resize();
-    this.sendLook(steps);
+    const isNew = this.sendLook(steps);
+    if (steps === 0 && !isNew) return;
 
+    const started = performance.now();
+    let left = steps;
+    // The wind and the walls are the same for all steps sent at once, so they go in smaller pieces when they change.
+    for (; left > CHANGE && (run.steps < run.chord / WIND || this.isTurning || this.wanted !== this.alpha); left -= CHANGE) {
+      this.turn(CHANGE);
+      const part = device.createCommandEncoder();
+      run.tunnel.step(part, CHANGE);
+      device.queue.submit([part.finish()]);
+      run.steps += CHANGE;
+    }
+    if (left > 0) this.turn(left);
     const encoder = device.createCommandEncoder();
-    if (steps > 0) run.tunnel.step(encoder, steps);
-    run.steps += steps;
+    if (left > 0) run.tunnel.step(encoder, left);
+    run.steps += left;
     const answer = steps > 0 ? run.tunnel.askForce(encoder) : null;
     this.draw(encoder, run, steps);
-    const started = performance.now();
-    this.isBusy = true;
+    this.waiting++;
     device.queue.submit([encoder.finish()]);
     void device.queue.onSubmittedWorkDone().then(() => {
-      this.isBusy = false;
-      if (steps > 0) this.keepPace(performance.now() - started);
+      this.waiting--;
+      if (steps > 0 && this.run === run) this.keepPace(performance.now() - started, steps);
     });
     const time = (run.steps * WIND) / run.chord;
     void answer?.().then((force: Force | null) => {
@@ -245,15 +283,31 @@ export class TunnelView {
     });
   };
 
-  /** More steps for a fast card, a coarser grid for a slow one. */
-  private keepPace(took: number): void {
-    const wanted = (this.perPicture * BUDGET) / Math.max(took, 1);
-    this.perPicture = Math.round(Math.max(LEAST_STEPS, Math.min(MOST_STEPS, this.perPicture + 0.1 * (wanted - this.perPicture))));
-    this.slowPictures = took > 2.5 * BUDGET && this.perPicture === LEAST_STEPS ? this.slowPictures + 1 : 0;
-    if (this.slowPictures > 40 && this.level < CHORDS.length - 1) {
-      this.level++;
+  /** The faster way of stepping, more steps for a fast card and a coarser grid for a slow one. */
+  private keepPace(took: number, steps: number): void {
+    const { run, trial } = this;
+    if (run && trial.pictures < TRIAL) {
+      // Both ways take turns with the same number of steps. The best time is the one nothing else disturbed.
+      const way = run.tunnel.isTiled ? 'tiled' : 'plain';
+      trial[way] = Math.min(trial[way], took / steps);
+      run.tunnel.isTiled = ++trial.pictures === TRIAL ? trial.tiled <= trial.plain : !run.tunnel.isTiled;
+      return;
+    }
+    // How much more the card could do cannot be computed from its time, because it speeds up with more work: an M5
+    // needs 11 ms for 32 steps and only 15 ms for 128. So the steps are added until the time runs out.
+    const isAtMost = steps < this.perPicture - TOGETHER; // the pace stops them, not the card
+    const most = Math.min(MOST_TIME, MOST_REFRESHES * this.refresh);
+    if (took > most) this.perPicture *= Math.max(0.8, 1 - (took / most - 1) / 4);
+    else if (!isAtMost) this.perPicture *= 1.03;
+    this.perPicture = Math.max(LEAST_STEPS, this.perPicture);
+    this.slowPictures = took > TOO_SLOW && steps === LEAST_STEPS ? this.slowPictures + 1 : 0;
+    const coarser = GRIDS.findLast((grid) => grid < this.chord);
+    if (this.slowPictures > 40 && this.chosen === null && coarser) {
+      this.chord = coarser;
       this.slowPictures = 0;
       this.build();
+      this.go(); // building stops the last tunnel and its pictures with it
+      this.onGrid(coarser);
     }
   }
 
@@ -264,16 +318,22 @@ export class TunnelView {
     [this.canvas.width, this.canvas.height] = [width, height];
   }
 
-  private sendLook(steps: number): void {
+  /** False when the picture would be the same as the last one. */
+  private sendLook(steps: number): boolean {
     const { colors, run, canvas } = this;
-    if (!colors || !run) return;
+    if (!colors || !run) return false;
     const { width, height } = run.tunnel.setup;
     const dot = Math.max(1.4, canvas.width / 900);
     const numbers = [width, height, canvas.width, canvas.height, WIND, run.chord, WHATS.indexOf(this.what), steps, this.life(), SMOKE.lanes, dot, 0];
     const low = this.what === 'speed' ? colors.middle : colors.low;
     // One color for speed, two for things that have a zero in the middle.
     const high = this.what === 'speed' ? colors.low : colors.high;
-    this.device.queue.writeBuffer(this.look, 0, new Float32Array([...low, ...colors.middle, ...high, ...colors.smoke, ...numbers]));
+    const all = [...low, ...colors.middle, ...high, ...colors.smoke, ...numbers];
+    this.device.queue.writeBuffer(this.look, 0, new Float32Array(all));
+    const look = [...all, this.hasSmoke].join();
+    const isNew = look !== this.drawnLook;
+    this.drawnLook = look;
+    return isNew;
   }
 
   private draw(encoder: GPUCommandEncoder, { tunnel, groups, smoke }: NonNullable<TunnelView['run']>, steps: number): void {

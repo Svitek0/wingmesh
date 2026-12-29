@@ -1,8 +1,9 @@
 import { type Airfoil, airfoilIds, airfoilName, type Contour, contourOf } from '../core/airfoils.ts';
 import { outlineOfContour } from '../core/foil/outline.ts';
+import { cellsInLayer } from '../core/tunnel/tunnel.ts';
 import { degToRad } from '../core/units.ts';
 import { onThemeChange, styleOf } from '../theme.ts';
-import { hasTunnel, placed, type Reading, TUNNEL, TunnelView, type What } from '../view/tunnel/tunnelView.ts';
+import { GRIDS, hasTunnel, placed, type Reading, TUNNEL, TunnelView, USUAL_GRID, type What } from '../view/tunnel/tunnelView.ts';
 import { chart } from './chartBox.ts';
 import { button, el, select } from './dom.ts';
 import type { FoilLibrary } from './foilLibrary.ts';
@@ -21,7 +22,9 @@ export interface TunnelScreen {
   open(model: Model, reynolds: number | null, onClose: () => void): void;
 }
 
-const SPEEDS = [1000, 2000, 5000, 10_000];
+const SPEEDS = [1000, 2000, 5000, 10_000, 20_000, 50_000, 100_000];
+/** With fewer cells across the layer at the surface the drag was up to two thirds off, see docs/notes.md. */
+const FEWEST_CELLS = 6;
 /** What the colors mean, from the low end to the high one. The style names are the colors. */
 const KEYS: Record<What, { ends: readonly [string, string]; colors: readonly string[] }> = {
   swirls: { ends: ['Turns clockwise', 'the other way'], colors: ['balance', 'sheet', 'handle'] },
@@ -42,6 +45,9 @@ export function createTunnelScreen(library: FoilLibrary): TunnelScreen {
   let onClose = () => {};
   let reynolds = 5000;
   let alpha = 8;
+  /** Cells along the chord. Null until the user chooses, then the tunnel takes what the card can do. */
+  let grid: number | null = null;
+  let wingLevel: number | null = null;
   let what: What = 'swirls';
   let readings: Reading[] = [];
   /** Averages take only what came later. */
@@ -82,6 +88,13 @@ export function createTunnelScreen(library: FoilLibrary): TunnelScreen {
     },
   );
   speeds.value = String(reynolds);
+  const grids = select(
+    GRIDS.map((cells, i): [string, string] => [String(cells), `${cells}${i === 0 ? ', fast' : i === GRIDS.length - 1 ? ', slow' : ''}`]),
+    (value) => {
+      grid = Number(value);
+      restart();
+    },
+  );
   const whats = select<What>(
     [['swirls', 'Swirls'], ['speed', 'Speed'], ['pressure', 'Pressure']],
     (value) => {
@@ -113,6 +126,7 @@ export function createTunnelScreen(library: FoilLibrary): TunnelScreen {
         { className: 'foil-air trial' },
         angle.element,
         el('label', { title: 'Speed times chord. It says how strong friction is.' }, el('span', {}, 'Reynolds'), speeds),
+        el('label', { title: 'Cells along the chord. High Reynolds numbers need more of them, and then the air moves slower.' }, el('span', {}, 'Grid'), grids),
         el('label', {}, el('span', {}, 'Colors'), whats),
         el('label', {}, smoke, el('span', {}, 'Smoke')),
       ),
@@ -153,10 +167,24 @@ export function createTunnelScreen(library: FoilLibrary): TunnelScreen {
     view.isPaused = false;
     pause.textContent = 'Pause';
     try {
-      view.start(outlineOfContour(model.contour), degToRad(alpha), reynolds);
+      view.start(outlineOfContour(model.contour), degToRad(alpha), reynolds, grid);
+      showGrid(view.chord);
     } catch (error) {
       complain(error instanceof Error ? error.message : String(error));
     }
+  }
+
+  function showGrid(cells: number): void {
+    grids.value = String(cells);
+    const inLayer = cellsInLayer(cells, reynolds);
+    const isCoarse = inLayer < FEWEST_CELLS;
+    const finer = GRIDS.find((other) => cellsInLayer(other, reynolds) >= FEWEST_CELLS);
+    caution.replaceChildren(
+      ...(isCoarse
+        ? [el('strong', {}, `This grid is too coarse for Reynolds ${thousands(reynolds)}, lift and drag can be far off.`), finer ? ` Take grid ${finer}. ` : ' ']
+        : []),
+      `The flow is flat, so its swirls stay larger than real ones. ${wingLevel ? `The wing flies at Reynolds ${thousands(wingLevel)}, take` : 'Take'} the numbers for the airplane from Airfoils.`,
+    );
   }
 
   function complain(text: string): void {
@@ -176,6 +204,7 @@ export function createTunnelScreen(library: FoilLibrary): TunnelScreen {
     view.what = what;
     view.hasSmoke = smoke.checked;
     view.onProblem = complain;
+    view.onGrid = showGrid;
     view.onTurn = (now) => {
       place(now);
       const { time } = readings[readings.length - 1] ?? { time: 0 };
@@ -246,7 +275,8 @@ export function createTunnelScreen(library: FoilLibrary): TunnelScreen {
       offer();
       angle.show(alpha);
       showKey();
-      caution.textContent = `The wind is slow and the flow is flat. ${level ? `The wing flies at Reynolds ${thousands(level)}, take` : 'Take'} the numbers for the airplane from Airfoils.`;
+      wingLevel = level;
+      showGrid(grid ?? USUAL_GRID);
       place(degToRad(alpha));
       if (hasTunnel()) void begin();
       else complain(NO_CARD);

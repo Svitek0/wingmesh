@@ -36,7 +36,22 @@ const SOLID = 1u;
 const FIRST_WALL = 2u;
 const SOUND_SPEED = 0.57735026919;
 
+// One step after another would spend most of the time waiting for the memory, not computing. So a group of threads
+// takes a small tile of the tunnel, makes TOGETHER steps with it in its own fast memory and only then writes it back.
+// Every step needs the neighbours, so the tile loses one row of cells on each side per step and the tiles overlap.
+// TILE and TOGETHER come from gpuTunnel.ts.
+
+const INNER = TILE - 2 * (TOGETHER - 1);
+const CELLS = TILE * TILE;
+var<workgroup> tile: array<f32, 9 * CELLS>;
+/// Where the numbers are now: in the tile, or still in the big memory.
+var<private> isInTile: bool;
+var<private> corner: vec2i;
+
 fn at(i: u32, x: i32, y: i32) -> f32 {
+  if (isInTile) {
+    return tile[i * CELLS + u32((y - corner.y) * i32(TILE) + x - corner.x)];
+  }
   return air[i * p.width * p.height + u32(y * i32(p.width) + x)];
 }
 
@@ -100,57 +115,58 @@ fn calm(i: u32, rho: f32, u: f32, v: f32, flow: Flow) -> f32 {
   return WEIGHT[i] * (rho + 3.0 * along + 4.5 * along * along - 1.5 * (u * u + v * v)) + friction / 4.0;
 }
 
-@compute @workgroup_size(64)
-fn step(@builtin(global_invocation_id) id: vec3u) {
-  if (id.x >= p.width || id.y >= p.height) {
-    return;
+/// The nine numbers of a cell after one step.
+fn moved(x: i32, y: i32, kind: u32, shear: f32) -> array<f32, 9> {
+  var f: array<f32, 9>;
+  if (kind == SOLID) {
+    return f;
   }
-  let count = p.width * p.height;
-  let cell = id.y * p.width + id.x;
-  let x = i32(id.x);
-  let y = i32(id.y);
-
-  if (id.x == 0) {
+  if (x == 0) {
     let near = flowIn(x + 1, y);
     let old = flowIn(x, y);
-    let wanted = p.wind * inflow[id.y];
+    let wanted = p.wind * inflow[y];
     let u = select(old.u - SOUND_SPEED * (near.rho - old.rho) + p.inletPull * (wanted - old.u), wanted, p.hasExactInlet == 1);
     for (var i = 0u; i < 9; i++) {
-      next[i * count + cell] = calm(i, near.rho, u, 0.0, near);
+      f[i] = calm(i, near.rho, u, 0.0, near);
     }
-    return;
+    return f;
   }
-  if (id.x == p.width - 1) {
+  if (x == i32(p.width) - 1) {
     let before = flowIn(x - 1, y);
     let own = flowIn(x, y).rho;
     let rho = own + SOUND_SPEED * (before.rho - own) - p.outletPull * own;
     for (var i = 0u; i < 9; i++) {
-      next[i * count + cell] = calm(i, rho, before.u, before.v, before);
+      f[i] = calm(i, rho, before.u, before.v, before);
     }
-    return;
-  }
-  let kind = cells[cell];
-  if (kind == SOLID) {
-    for (var i = 0u; i < 9; i++) {
-      next[i * count + cell] = 0.0;
-    }
-    return;
+    return f;
   }
 
-  var f: array<f32, 9>;
-  if (kind == 0 && id.y > 0 && id.y < p.height - 1) {
-    let w = p.width;
-    f[0] = air[cell];
-    f[1] = air[count + cell - 1];
-    f[2] = air[2 * count + cell - w];
-    f[3] = air[3 * count + cell + 1];
-    f[4] = air[4 * count + cell + w];
-    f[5] = air[5 * count + cell - 1 - w];
-    f[6] = air[6 * count + cell + 1 - w];
-    f[7] = air[7 * count + cell + 1 + w];
-    f[8] = air[8 * count + cell - 1 + w];
+  f[0] = at(0, x, y);
+  if (kind == 0 && y > 0 && y < i32(p.height) - 1) {
+    if (isInTile) {
+      let c = u32((y - corner.y) * i32(TILE) + x - corner.x);
+      f[1] = tile[CELLS + c - 1];
+      f[2] = tile[2 * CELLS + c - TILE];
+      f[3] = tile[3 * CELLS + c + 1];
+      f[4] = tile[4 * CELLS + c + TILE];
+      f[5] = tile[5 * CELLS + c - 1 - TILE];
+      f[6] = tile[6 * CELLS + c + 1 - TILE];
+      f[7] = tile[7 * CELLS + c + 1 + TILE];
+      f[8] = tile[8 * CELLS + c - 1 + TILE];
+    } else {
+      let w = p.width;
+      let count = w * p.height;
+      let c = u32(y) * w + u32(x);
+      f[1] = air[count + c - 1];
+      f[2] = air[2 * count + c - w];
+      f[3] = air[3 * count + c + 1];
+      f[4] = air[4 * count + c + w];
+      f[5] = air[5 * count + c - 1 - w];
+      f[6] = air[6 * count + c + 1 - w];
+      f[7] = air[7 * count + c + 1 + w];
+      f[8] = air[8 * count + c - 1 + w];
+    }
   } else {
-    f[0] = air[cell];
     for (var i = 1u; i < 9; i++) {
       f[i] = arriving(i, x, y, kind);
     }
@@ -174,8 +190,6 @@ fn step(@builtin(global_invocation_id) id: vec3u) {
   eps -= p.bulk * (eps - rho + 3.0 * squares);
   qx -= p.odd * (qx + u);
   qy -= p.odd * (qy + v);
-  let late = max(0.0, (f32(id.x) - (f32(p.width) - 1.0 - p.calming)) / max(p.calming, 1.0));
-  let shear = 1.0 / (3.0 * p.viscosity * (1.0 + (p.thickest - 1.0) * late * late) + 0.5);
   pxx -= shear * (pxx - (u * u - v * v));
   pxy -= shear * (pxy - u * v);
 
@@ -185,15 +199,58 @@ fn step(@builtin(global_invocation_id) id: vec3u) {
   let ay = (v - qy) / 6.0;
   let bx = u / 6.0 + qx / 12.0;
   let by = v / 6.0 + qy / 12.0;
-  next[cell] = (rho - e + eps) / 9.0;
-  next[count + cell] = a + ax + pxx / 4.0;
-  next[2 * count + cell] = a + ay - pxx / 4.0;
-  next[3 * count + cell] = a - ax + pxx / 4.0;
-  next[4 * count + cell] = a - ay - pxx / 4.0;
-  next[5 * count + cell] = b + bx + by + pxy / 4.0;
-  next[6 * count + cell] = b - bx + by - pxy / 4.0;
-  next[7 * count + cell] = b - bx - by + pxy / 4.0;
-  next[8 * count + cell] = b + bx - by - pxy / 4.0;
+  f[0] = (rho - e + eps) / 9.0;
+  f[1] = a + ax + pxx / 4.0;
+  f[2] = a + ay - pxx / 4.0;
+  f[3] = a - ax + pxx / 4.0;
+  f[4] = a - ay - pxx / 4.0;
+  f[5] = b + bx + by + pxy / 4.0;
+  f[6] = b - bx + by - pxy / 4.0;
+  f[7] = b - bx - by + pxy / 4.0;
+  f[8] = b + bx - by - pxy / 4.0;
+  return f;
+}
+
+@compute @workgroup_size(TILE, TILE)
+fn step(@builtin(local_invocation_id) local: vec3u, @builtin(workgroup_id) group: vec3u) {
+  corner = vec2i(group.xy * INNER) - i32(TOGETHER - 1);
+  let x = corner.x + i32(local.x);
+  let y = corner.y + i32(local.y);
+  let isAir = x >= 0 && y >= 0 && x < i32(p.width) && y < i32(p.height);
+  // Steps this cell can make before its neighbours are missing.
+  let lasts = min(min(local.x, TILE - 1 - local.x), min(local.y, TILE - 1 - local.y)) + 1;
+  let place = local.y * TILE + local.x;
+  let cell = u32(y) * p.width + u32(x);
+
+  var kind = SOLID;
+  if (isAir) {
+    kind = cells[cell];
+  }
+  let late = max(0.0, (f32(x) - (f32(p.width) - 1.0 - p.calming)) / max(p.calming, 1.0));
+  let shear = 1.0 / (3.0 * p.viscosity * (1.0 + (p.thickest - 1.0) * late * late) + 0.5);
+
+  isInTile = false;
+  var f = moved(x, y, kind, shear);
+  for (var n = 1u; n < TOGETHER; n++) {
+    // Nobody writes before all have read, and nobody reads before all have written.
+    workgroupBarrier();
+    if (n <= lasts) {
+      for (var i = 0u; i < 9; i++) {
+        tile[i * CELLS + place] = f[i];
+      }
+    }
+    workgroupBarrier();
+    isInTile = true;
+    if (n < lasts) {
+      f = moved(x, y, kind, shear);
+    }
+  }
+  if (isAir && lasts >= TOGETHER) {
+    let count = p.width * p.height;
+    for (var i = 0u; i < 9; i++) {
+      next[i * count + cell] = f[i];
+    }
+  }
 }
 
 /// What the air does to each cell of the wall. The sum of them is the lift and drag.

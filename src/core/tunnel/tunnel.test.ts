@@ -1,7 +1,7 @@
 import { expect, test } from 'vitest';
 import { CX, CY, ratesFor, WEIGHT } from './lattice.ts';
 import { channel } from './testChannel.ts';
-import { Tunnel } from './tunnel.ts';
+import { cellsInLayer, Tunnel } from './tunnel.ts';
 import { circle, wallsOf } from './walls.ts';
 
 test('between two plates the flow keeps the exact parabola and the exact loss of pressure', () => {
@@ -39,6 +39,11 @@ test('the viscosity comes from the shear rate alone', () => {
   // The weights have to give the pressure of a gas: Σ w c c = 1/3.
   expect(WEIGHT.reduce((sum, w, i) => sum + w * CX[i] ** 2, 0)).toBeCloseTo(1 / 3, 12);
   expect(WEIGHT.reduce((sum, w, i) => sum + w * CX[i] * CY[i], 0)).toBeCloseTo(0, 12);
+});
+
+test('the layer at the surface gets thinner with the root of the Reynolds number', () => {
+  expect(cellsInLayer(192, 10_000)).toBeCloseTo(9.6, 12);
+  expect(cellsInLayer(384, 40_000)).toBeCloseTo(9.6, 12);
 });
 
 test('a turning cylinder drags the air along and is slowed down by nothing else', () => {

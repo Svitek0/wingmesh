@@ -1134,3 +1134,41 @@ Celé letadlo v mřížce by mělo na hloubku křídla asi 20 buněk a na jeho t
 U křídla, výškovky a směrovky jde zadat buď hmotnost na plochu, nebo rovnou celková hmotnost. Přál si to Martin, protože kdo už letadlo má, ten si díl zváží. Platí to číslo, které se napsalo naposled, a drží i po změně rozměrů. To druhé se dopočítá a je šedé.
 
 V návrhu je to nepovinné `mass`. Když tam je, `arealDensity` se nepoužije a hustota vyjde jako `mass / plocha`. Plocha se měří podél povrchu, takže s ní počítá i vzepětí. Ploutve na koncích křídla se váží obě dohromady. Rozložení hmoty zůstává stejné jako předtím, rovnoměrně po ploše. Starší soubory a odkazy `mass` nemají a otevřou se beze změny.
+
+## Výkon: co brzdilo a co se zrychlilo (2026-12-29)
+
+Měřeno na M5 v Chromu, před změnou a po ní.
+
+| Co | Předtím | Teď |
+| --- | --- | --- |
+| Tunel, mřížka 192, samotné kroky | 1,6 miliardy buněk za s | 4,8 |
+| Tunel v aplikaci, mřížka 192 | 0,6 hloubky vzduchu za s | 3,0 |
+| Mřížka 288 / 384 v aplikaci | nebyly | 0,8 / 0,3 |
+| Poláry vlastního profilu, jeden řádek | 2,0 s | 1,5 s |
+
+Editor, let, analýza (12 ms), grafy (68 ms) a First flight nic nebrzdí a zůstaly, jak byly.
+
+**Víc kroků v jedné dlaždici.** Každá buňka čte a zapisuje 72 bajtů za krok, takže karta čekala na paměť, ne na počítání. Poznalo se to podle toho, že malá mřížka jela dvakrát rychleji než velká. Skupina 16 × 16 vláken si teď vezme dlaždici do své rychlé paměti, udělá v ní čtyři kroky a zpátky zapíše jen vnitřek 10 × 10. Okraj se s každým krokem o řadu zmenší, protože sousedi chybí, a dlaždice se proto překrývají. Buňky v překryvu se počítají víckrát, ale do paměti se sahá mnohem míň. Čtyři kroky vyšly nejlíp (dva 2,7, tři 4,2, pět 3,9 miliardy). Rovnice jsou stejné: proti staré verzi se výsledek liší o 8e-8 i v odtrženém proudu při otáčení, proti TypeScriptu o 5e-6 jako předtím. Karta, které dlaždice nesvědčí, se pozná sama: prvních 24 obrázků se střídají oba způsoby a zůstane ten rychlejší.
+
+**Karta, která odpočívá, zpomalí.** Trojnásobná rychlost se v aplikaci vůbec neprojevila. Karta mezi obrázky chvíli stála, a tak si kvůli úspoře snížila takt: 32 kroků trvalo 11 ms a 128 jen 15 ms. Regulátor z toho usoudil, že víc nejde. Teď čeká ve frontě vždy jeden obrázek navíc a kroky se přidávají, dokud se obrázek vejde do 20 ms. Rychlost má strop 3,5 hloubky za sekundu, rychleji by nebylo nic vidět. Při pauze se nekreslí nic.
+
+**Zkoušeno a zahozeno.** Čísla s poloviční přesností (f16) by daly až 7 miliard, ale měnily by výsledky. Vektorový zápis srážky přidal 5 až 8 % a přestal by se podobat verzi v TypeScriptu. V řešiči profilů bloky po osmi sloupcích a ve First flight osm řádků matice najednou daly 2 až 4 %.
+
+### Vyšší Reynoldsovo číslo
+
+Řešení drží i při Re 100 000, i s profilem pod 20° a 60 hloubkami vzduchu. Otázka je, jestli mu věřit. Rozhoduje, kolik buněk má vrstva zpomaleného vzduchu na konci profilu, `5c/√Re`:
+
+| Clark Y, 4° | mřížka | buněk ve vrstvě | cl | cd | řešič profilů |
+| --- | --- | --- | --- | --- | --- |
+| Re 10 000 | 96 / 192 | 4,8 / 9,6 | 0,42 / 0,41 | 0,074 / 0,071 | |
+| Re 20 000 | 96 / 192 / 288 | 3,4 / 6,8 / 10,2 | 0,41 / 0,52 / 0,65 | 0,092 / 0,069 / 0,066 | 0,35, 0,059 |
+| Re 50 000 | 192 / 288 / 384 | 4,3 / 6,4 / 8,6 | 0,72 / 0,81 / 0,80 | 0,063 / 0,041 / 0,037 | 0,68, 0,037 |
+| Re 100 000 | 384 | 6,1 | 0,82 | 0,027 | 0,82, 0,017 |
+
+Pod 6 buňkami proto aplikace napíše, že čísla můžou být hodně vedle, a poradí jemnější mřížku. NACA 0012 při 0° sedí lépe: Re 20 000 0,028 (řešič 0,029), Re 50 000 0,0195 (0,021).
+
+**Dva stavy.** Vztlak při Re 20 000 nezávisí jen na mřížce. Proud je odtržený (cl asi 0,45), nebo se zase přichytí (asi 0,63), a mezi tím přeskočí třeba až po 25 hloubkách vzduchu. Průměr z krátké doby proto klame. Skutečný vzduch se navíc při těchhle Re rozpadá do třetího rozměru, tady víry zůstanou velké.
+
+**Chyba, která už byla na webu.** Když pomalá karta dostala hrubší mřížku, tunel se zastavil: stavba nového tunelu zrušila i kreslení. Na M5 se to nikdy neprojevilo, našlo to až umělé zpomalení.
+
+Nevyzkoušené zůstává Safari, Firefox s novým shaderem, obrazovka se 120 Hz a skutečná slabá karta.
