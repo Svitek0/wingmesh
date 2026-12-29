@@ -18,8 +18,11 @@ export const PIVOT = 0.25;
 export const GRIDS = [96, 128, 192, 288, 384] as const;
 /** The first one. A card that cannot keep up gets a coarser one, unless the user has chosen. */
 export const USUAL_GRID = 192;
-/** Speed of the wind in cells per step. Around a stalled airfoil the air is four times faster, and 0.2 is safe for sure. */
-export const WIND = 0.06;
+/**
+ * Speed of the wind in cells per step. Around a stalled airfoil the air is up to five times faster, and above 0.2
+ * the shortest waves grow until the solution falls apart. With 0.06 that happened with NACA 0012 at 20 degrees.
+ */
+export const WIND = 0.04;
 /** Steps in one picture: at the beginning, and the least with which it is still worth watching. */
 const [FIRST_STEPS, LEAST_STEPS] = [16, 8];
 /** Chords of air in a second. A fast card could do ten times more, and nobody would see anything. */
@@ -217,6 +220,8 @@ export class TunnelView {
     const pivot = { x: (TUNNEL.nose + PIVOT) * chord, y: (height - 1) / 2 };
     // Nose up is clockwise here: the air flies to the right.
     tunnel.setWalls(wallsOf(placed(this.outline, this.alpha, chord), width, height), { ...pivot, rate: -rate });
+    // Called from here, so that the drawn airfoil can never stay behind the one in the air.
+    this.onTurn(this.alpha);
   }
 
   private isTurning = false;

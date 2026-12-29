@@ -1142,8 +1142,8 @@ Měřeno na M5 v Chromu, před změnou a po ní.
 | Co | Předtím | Teď |
 | --- | --- | --- |
 | Tunel, mřížka 192, samotné kroky | 1,6 miliardy buněk za s | 4,8 |
-| Tunel v aplikaci, mřížka 192 | 0,6 hloubky vzduchu za s | 3,0 |
-| Mřížka 288 / 384 v aplikaci | nebyly | 0,8 / 0,3 |
+| Tunel v aplikaci, mřížka 192 | 0,6 hloubky vzduchu za s | 3,0, s pomalejším větrem níže 1,4 až 1,8 |
+| Mřížka 288 / 384 v aplikaci | nebyly | 0,8 / 0,3, s pomalejším větrem 0,4 / 0,16 |
 | Poláry vlastního profilu, jeden řádek | 2,0 s | 1,5 s |
 
 Editor, let, analýza (12 ms), grafy (68 ms) a First flight nic nebrzdí a zůstaly, jak byly.
@@ -1156,7 +1156,7 @@ Editor, let, analýza (12 ms), grafy (68 ms) a First flight nic nebrzdí a zůst
 
 ### Vyšší Reynoldsovo číslo
 
-Řešení drží i při Re 100 000, i s profilem pod 20° a 60 hloubkami vzduchu. Otázka je, jestli mu věřit. Rozhoduje, kolik buněk má vrstva zpomaleného vzduchu na konci profilu, `5c/√Re`:
+(Tabulka je ještě s větrem 0,06. Že řešení při Re 100 000 drží, platilo jen pro Clark Y, viz další kapitola.) Otázka je, jestli mu věřit. Rozhoduje, kolik buněk má vrstva zpomaleného vzduchu na konci profilu, `5c/√Re`:
 
 | Clark Y, 4° | mřížka | buněk ve vrstvě | cl | cd | řešič profilů |
 | --- | --- | --- | --- | --- | --- |
@@ -1165,10 +1165,38 @@ Editor, let, analýza (12 ms), grafy (68 ms) a First flight nic nebrzdí a zůst
 | Re 50 000 | 192 / 288 / 384 | 4,3 / 6,4 / 8,6 | 0,72 / 0,81 / 0,80 | 0,063 / 0,041 / 0,037 | 0,68, 0,037 |
 | Re 100 000 | 384 | 6,1 | 0,82 | 0,027 | 0,82, 0,017 |
 
-Pod 6 buňkami proto aplikace napíše, že čísla můžou být hodně vedle, a poradí jemnější mřížku. NACA 0012 při 0° sedí lépe: Re 20 000 0,028 (řešič 0,029), Re 50 000 0,0195 (0,021).
+Pod 6,2 buňkami proto aplikace napíše, že čísla můžou být hodně vedle, a poradí jemnější mřížku. NACA 0012 při 0° sedí lépe: Re 20 000 0,028 (řešič 0,029), Re 50 000 0,0195 (0,021).
 
 **Dva stavy.** Vztlak při Re 20 000 nezávisí jen na mřížce. Proud je odtržený (cl asi 0,45), nebo se zase přichytí (asi 0,63), a mezi tím přeskočí třeba až po 25 hloubkách vzduchu. Průměr z krátké doby proto klame. Skutečný vzduch se navíc při těchhle Re rozpadá do třetího rozměru, tady víry zůstanou velké.
 
 **Chyba, která už byla na webu.** Když pomalá karta dostala hrubší mřížku, tunel se zastavil: stavba nového tunelu zrušila i kreslení. Na M5 se to nikdy neprojevilo, našlo to až umělé zpomalení.
 
 Nevyzkoušené zůstává Safari, Firefox s novým shaderem, obrazovka se 120 Hz a skutečná slabá karta.
+
+## Tunel ve stallu: proč má tolik vztlaku (2026-12-29)
+
+Martin se zeptal, jak může profil v tunelu ve 20° pořád nést, když je jasně přetažený. Do té doby byl tunel ověřený jen na válci a na profilu v nule, nikdy ve stallu.
+
+**Něco nést má.** Při přetažení vztlak klesne, ale nezmizí: spodní strana pořád tlačí vzduch dolů. NACA 0012 má ve 20° naměřeno cl 0,58 a cd 0,30 ([Sheldahl a Klimas, SAND80-2114](https://digital.library.unt.edu/ark:/67531/metadc1191254/), tabulka 2). Měření za přetažením je z Re 360 000 a výš, podle zprávy tam na Re skoro nezáleží.
+
+**Síla se počítá správně.** Druhý výpočet nezná stěnu profilu: vezme krabici kolem něj, sečte hybnost, která za jeden krok přejde přes její okraj, a odečte, co přibylo uvnitř. Vztlak sedí na 0,01 %, odpor do 0,3 %, i ve stallu a pro dvě velikosti krabice. Vítr má v průměru správnou rychlost, okamžitě kolísá o 4 %.
+
+**Při Re 1 000 sedí i stall.** NACA 0012 ve velkém tunelu proti [článku](https://arxiv.org/pdf/2006.10487) (obrázky 10 a 11): 8° cl 0,318 / 0,32, 16° 0,75 / 0,73, 20° 0,97 / 0,90. Hlídá to nový test `stall.test.ts`.
+
+**Přehnaný vztlak má dvě příčiny.** NACA 0012, 20°, Re 10 000, mřížka 96:
+
+| Tunel (délky a výšky v hloubkách) | cl | cd |
+| --- | --- | --- |
+| 5 × 2,5 (v aplikaci) | 1,63 | 0,68 |
+| 8 × 5 | 1,26 | 0,56 |
+| 16 × 12 | 1,11 ± 0,08 | 0,52 |
+| měření | 0,58 | 0,30 |
+
+1. *Plochý vzduch.* Skutečné víry se rozpadnou do třetího rozměru, ve 2D zůstanou celé a jejich podtlak drží nad profilem. To je vlastnost 2D, ne chyba, a žádná mřížka ji nespraví. Pro válce to popsali Mittal a Balachandar, Physics of Fluids 7 (1995).
+2. *Malý tunel.* Víry se opírají o stěny a konec tunelu. Pod přetažením to skoro nevadí (Clark Y, 8°: 0,71 proti 0,68 v tunelu 8 × 5).
+
+V tunelu aplikace je proto vztlak ve stallu 2,4 až 4,2 krát větší než měření (16, 20 a 24°, Re 10 000 a 100 000) a odpor 2 až 2,4 krát. Aplikace to napíše k číslům, když je průměrný odpor nad 0,25.
+
+**Rozpad při vysokém Re.** NACA 0012 ve 20° se na mřížce 192 rozpadl po 10 hloubkách (Re 50 000) a 40 hloubkách (Re 100 000). Vlastní čísla ukázala dvě hranice: nad 0,21 buňky za krok rostou krátké vlny o 5 % za krok při každém Re, pod vazkostí 0,0005 rostou o 0,1 až 0,4 % i pomaleji. Vír u stěny měl 0,29. Jiné tlumení nepomohlo, vítr 0,04 místo 0,06 ano: devět případů (tři profily, Re 20 000 až 100 000, mřížky 96 až 384) vydrželo 12 až 120 hloubek. Stojí to třetinu rychlosti.
+
+**Chyby z téhož dne, které se na web nedostaly.** Při dělení kroků vypadlo volání, které otáčí nakreslený profil a po otočení začne průměr znovu. Kontrola sledovala jen úhel v řešiči, ne obraz. Teď se volá ze stejného místa jako stěny. Průměr se bere z 20 hloubek místo 8, protože ve stallu vztlak kolísá pomalu.

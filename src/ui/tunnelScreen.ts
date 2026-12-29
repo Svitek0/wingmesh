@@ -23,18 +23,20 @@ export interface TunnelScreen {
 }
 
 const SPEEDS = [1000, 2000, 5000, 10_000, 20_000, 50_000, 100_000];
-/** With fewer cells across the layer at the surface the drag was up to two thirds off, see docs/notes.md. */
-const FEWEST_CELLS = 6;
+/** With 6.1 cells across the layer at the surface the drag was still 60 % off, with 6.4 it was 12 %. See docs/notes.md. */
+const FEWEST_CELLS = 6.2;
+/** Average drag that only a stalled airfoil has. */
+const STALLED = 0.25;
 /** What the colors mean, from the low end to the high one. The style names are the colors. */
 const KEYS: Record<What, { ends: readonly [string, string]; colors: readonly string[] }> = {
   swirls: { ends: ['Turns clockwise', 'the other way'], colors: ['balance', 'sheet', 'handle'] },
   speed: { ends: ['Still air', '1.8 times the wind'], colors: ['sheet', 'balance'] },
   pressure: { ends: ['Suction', 'pressure'], colors: ['balance', 'sheet', 'handle'] },
 };
-/** Chords of air on the chart, and how many of them the averages take. */
-const [SHOWN, AVERAGED] = [20, 8];
-/** The wind has to grow and blow away the start, in chords. After a turn the air needs a bit too. */
-const [SETTLED, AFTER_TURN] = [6, 1.5];
+/** Chords of air on the chart and in the averages. Stalled air swings so slowly that fewer would not do. */
+const SHOWN = 20;
+/** The wind has to grow and blow away the start, in chords. A turn makes a big swirl that has to leave too. */
+const [SETTLED, AFTER_TURN] = [6, 4];
 /** The numbers and the chart change four times a second, more could not be read. */
 const PATIENCE = 250;
 
@@ -47,6 +49,8 @@ export function createTunnelScreen(library: FoilLibrary): TunnelScreen {
   let alpha = 8;
   /** Cells along the chord. Null until the user chooses, then the tunnel takes what the card can do. */
   let grid: number | null = null;
+  let cells: number = USUAL_GRID;
+  let isStalled = false;
   let wingLevel: number | null = null;
   let what: What = 'swirls';
   let readings: Reading[] = [];
@@ -174,16 +178,25 @@ export function createTunnelScreen(library: FoilLibrary): TunnelScreen {
     }
   }
 
-  function showGrid(cells: number): void {
+  function showGrid(now: number): void {
+    cells = now;
     grids.value = String(cells);
-    const inLayer = cellsInLayer(cells, reynolds);
-    const isCoarse = inLayer < FEWEST_CELLS;
+    warn();
+  }
+
+  function warn(): void {
+    const isCoarse = cellsInLayer(cells, reynolds) < FEWEST_CELLS;
     const finer = GRIDS.find((other) => cellsInLayer(other, reynolds) >= FEWEST_CELLS);
     caution.replaceChildren(
+      ...(isStalled ? [el('strong', {}, 'Stalled. In a flat flow the swirls never break up, so lift and drag can come out two to four times too high.'), ' '] : []),
       ...(isCoarse
-        ? [el('strong', {}, `This grid is too coarse for Reynolds ${thousands(reynolds)}, lift and drag can be far off.`), finer ? ` Take grid ${finer}. ` : ' ']
+        ? [
+            el('strong', {}, `${finer ? 'This grid is too coarse' : 'No grid here is fine enough'} for Reynolds ${thousands(reynolds)}, lift and drag can be far off.`),
+            finer ? ` Take grid ${finer}. ` : ' ',
+          ]
         : []),
-      `The flow is flat, so its swirls stay larger than real ones. ${wingLevel ? `The wing flies at Reynolds ${thousands(wingLevel)}, take` : 'Take'} the numbers for the airplane from Airfoils.`,
+      isStalled ? '' : 'The flow is flat, so its swirls stay larger than real ones. ',
+      `${wingLevel ? `The wing flies at Reynolds ${thousands(wingLevel)}, take` : 'Take'} the numbers for the airplane from Airfoils.`,
     );
   }
 
@@ -226,8 +239,11 @@ export function createTunnelScreen(library: FoilLibrary): TunnelScreen {
   function show(): void {
     const { time } = readings[readings.length - 1] ?? { time: 0 };
     readings = readings.filter((reading) => reading.time > time - SHOWN);
-    const taken = readings.filter((reading) => reading.time > Math.max(calmSince, time - AVERAGED));
+    const taken = readings.filter((reading) => reading.time > calmSince);
     const isReady = taken.length > 0 && time - calmSince > 1;
+    const wasStalled = isStalled;
+    isStalled = isReady && taken.reduce((sum, { cd }) => sum + cd, 0) / taken.length > STALLED;
+    if (isStalled !== wasStalled) warn();
     numbers.replaceChildren(
       ...(['cl', 'cd'] as const).flatMap((name) => {
         const values = taken.map((reading) => reading[name]);
