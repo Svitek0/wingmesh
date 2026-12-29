@@ -196,7 +196,7 @@ export function createTunnelScreen(library: FoilLibrary): TunnelScreen {
       ...(isStalled ? [el('strong', {}, 'Stalled. Real swirls break up and these cannot, so lift and drag can be about twice too high.'), ' '] : []),
       ...(isCoarse
         ? [
-            el('strong', {}, `${finer ? 'This grid is too coarse' : 'No grid here is fine enough'} for Reynolds ${thousands(reynolds)}, lift and drag can be far off.`),
+            el('strong', {}, `${finer ? 'This grid is too coarse' : 'No grid here is fine enough'} for Reynolds ${thousands(reynolds)}. The air comes off the airfoil in the wrong place, and lift and drag can be far off.`),
             finer ? ` Take grid ${finer}. ` : ' ',
           ]
         : []),

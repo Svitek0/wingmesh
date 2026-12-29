@@ -41,7 +41,7 @@ Grafy, model ploch a list návrhu jsou hotové ve fázi 8.
 
 ## Tunel
 
-- Ještě jemnější třetí mřížka jen těsně kolem profilu. Výměna mezi mřížkami už existuje, takže by šla použít znovu, a vysoké Re by konečně mělo dost buněk ve vrstvě u povrchu.
+- **Třetí, jemnější mřížka těsně kolem profilu.** 384 buněk na hloubku jen v okolí 1,75 × 0,9 hloubky a 96 v obrázku kolem by podle počtu buněk běželo asi stejně rychle jako dnešní 192. Výměna mezi mřížkami už existuje. Tím by se spravilo odlepení při Re 50 000 a 100 000, viz konec docs/notes.md. Víry daleko za profilem by byly o něco rozmazanější.
 - Ve stallu ukázat vedle čísel z tunelu i vztlak a odpor z Airfoils pro stejný úhel a Re.
 
 ## Profily

@@ -1267,3 +1267,47 @@ Přímo v aplikaci (mřížky 96 a 192): 4° 0,16 a 0,062 (Gupta 0,15 a 0,06), 8
 **Rozběh ve stallu.** Prvních 24 hloubek je vztlak vyšší (20°, Re 5 000, mřížka 192: 1,30, potom 0,99). Aplikace u čísel do té doby píše „settling“ a potom je z průměru vyhodí.
 
 **Rychlost** na M5: mřížka 192 1,3 hloubky za vteřinu (dřív 1,4 až 1,8), 288 0,37 (0,4), 384 0,15 (0,16). Do mřížky 128 běží pořád na strop 3,5.
+
+## Je obraz v tunelu pravdivý? (2026-12-29)
+
+Martin: „proč se proud nelepí na profil? jsou ty víry pravdivé?“ Na snímku měl NACA 4412 ve 4° při Re 50 000 a 100 000 na mřížce 192.
+
+**Srovnání s výpočtem i skutečným tunelem.** NACA 65(1)-412, Re 20 000: přesný 3D výpočet [Klose, Spedding a Jacobs, JFM 1009 A9 (2025)](https://doi.org/10.1017/jfm.2025.212) a měření v tunelu a vodním kanálu [Tank a kol., Physics of Fluids 33, 093105 (2021)](https://doi.org/10.1063/5.0061939). Síly jsou odečtené z grafu (obr. 3 a 21).
+
+| | 0° | 4° | 6° | 8° |
+| --- | --- | --- | --- | --- |
+| cl jejich 3D | −0,04 | 0,38 | 0,55 | 1,03 |
+| cl měření, dva tunely | −0,03 | 0,34 až 0,40 | 0,54 | 0,66 a 1,02 |
+| cl náš tunel, mřížka 192 / 384 | −0,01 / −0,03 | 0,46 / 0,46 | 0,66 / 0,61 | 0,98 |
+| cl XFOIL (z jejich grafu) | −0,1 | 0,2 | 0,33 | 0,4 až 0,9 |
+| cd jejich 3D | 0,036 | 0,051 | 0,066 | 0,056 |
+| cd náš tunel | 0,030 / 0,034 | 0,051 / 0,052 | 0,079 / 0,075 | 0,103 |
+| odlepení x/c jejich | 0,60 | 0,49 | 0,40 | 0,02 |
+| odlepení x/c naše, 384 | 0,70 | 0,58 | 0,48 | neměřeno |
+| vírů za hloubku proudu, jejich | 3,1 | 2,7 | | |
+| totéž naše, 192 / 384 | 3,2 / 3,2 | 3,1 / 2,9 | | |
+
+Jejich 2D výpočty mají ve 4° cl asi 0,37 až 0,49, naše číslo do nich patří. Odlepení máme o 0,08 až 0,10 dál, část z toho dělá způsob měření: sledujeme směr proudu 0,7 buňky nad povrchem, ne tření přímo na něm.
+
+![Víry vedle sebe](images/tunnel-vs-dns.png)
+
+- **Při nízkém Re se proud od povrchu odlepí i ve skutečnosti.** Vrstva u povrchu je klidná, nemá energii doběhnout proti rostoucímu tlaku a za polovinou se oddělí. Barvivo ve vodním kanálu ukazuje totéž.
+- **Víry za profilem jsou v 0 a 4° pravdivé** tvarem, střídáním i rozestupem.
+- **V 8° ne.** Skutečné se hned rozpadnou na drobné, ploché zůstanou velké. Vztlak přitom sedí, odpor je skoro dvojnásobný.
+
+**Na hrubé mřížce je špatně i obraz.** NACA 4412, 4°, Re 50 000:
+
+| Mřížka | cl | cd | proud teče zpět, x/c | tlak u odtokové hrany |
+| --- | --- | --- | --- | --- |
+| 192 | 0,57 | 0,059 | 0,62 až konec | −0,54 |
+| 288 | 0,85 | 0,059 | 0,50 až 0,96 | −0,10 |
+| 384 | 0,84 | 0,047 | 0,48 až 0,92 | 0,01 |
+| náš řešič profilů | 0,69 | 0,044 | 0,35 až konec | −0,05 |
+
+Od mřížky 288 se tedy proud v průměru zase přilepí a tlak se vrátí. Při Re 100 000 stoupne vztlak z 0,64 (192) na 0,83 (384), řešič profilů má 0,89. Odpor je pořád 0,040 místo 0,019, protože se vrstva po odlepení nemůže rozpadnout do turbulence. Varování o hrubé mřížce proto teď mluví i o obraze.
+
+![Dvě mřížky](images/tunnel-grids.png)
+
+**Oranžová linka nad profilem je chyba výpočtu.** U náběžky má vrstva při Re 100 000 na mřížce 192 jen jednu až dvě buňky. Rychlost na jejím okraji přestřelí asi o 5 % a zavlní se, a vlnka má opačnou rotaci. Jiné tlumení (`odd` 1,2 až 1,99, `bulk` 1,9) ji neodstraní, jemnější buňky ji zúží. Proud pak vypadá odolnější, než je, a odlepí se pozdě.
+
+Stránka s pokusem přímo na NACA 4412 (Genç a kol., EPJ Web of Conferences 114, 02029, 2016) automatické čtení odmítla, čísla z ní tu nejsou.
