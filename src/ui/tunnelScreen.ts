@@ -188,7 +188,7 @@ export function createTunnelScreen(library: FoilLibrary): TunnelScreen {
     const isCoarse = cellsInLayer(cells, reynolds) < FEWEST_CELLS;
     const finer = GRIDS.find((other) => cellsInLayer(other, reynolds) >= FEWEST_CELLS);
     caution.replaceChildren(
-      ...(isStalled ? [el('strong', {}, 'Stalled. In a flat flow the swirls never break up, so lift and drag can come out two to four times too high.'), ' '] : []),
+      ...(isStalled ? [el('strong', {}, 'Stalled. The tunnel is small and its flow is flat, so lift and drag can come out two to four times too high.'), ' '] : []),
       ...(isCoarse
         ? [
             el('strong', {}, `${finer ? 'This grid is too coarse' : 'No grid here is fine enough'} for Reynolds ${thousands(reynolds)}, lift and drag can be far off.`),

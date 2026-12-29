@@ -1192,6 +1192,8 @@ Martin se zeptal, jak může profil v tunelu ve 20° pořád nést, když je jas
 | 16 × 12 | 1,11 ± 0,08 | 0,52 |
 | měření | 0,58 | 0,30 |
 
+(Která příčina je větší, ukázalo až srovnání s jinými programy níže: malý tunel.)
+
 1. *Plochý vzduch.* Skutečné víry se rozpadnou do třetího rozměru, ve 2D zůstanou celé a jejich podtlak drží nad profilem. To je vlastnost 2D, ne chyba, a žádná mřížka ji nespraví. Pro válce to popsali Mittal a Balachandar, Physics of Fluids 7 (1995).
 2. *Malý tunel.* Víry se opírají o stěny a konec tunelu. Pod přetažením to skoro nevadí (Clark Y, 8°: 0,71 proti 0,68 v tunelu 8 × 5).
 
@@ -1200,3 +1202,28 @@ V tunelu aplikace je proto vztlak ve stallu 2,4 až 4,2 krát větší než mě�
 **Rozpad při vysokém Re.** NACA 0012 ve 20° se na mřížce 192 rozpadl po 10 hloubkách (Re 50 000) a 40 hloubkách (Re 100 000). Vlastní čísla ukázala dvě hranice: nad 0,21 buňky za krok rostou krátké vlny o 5 % za krok při každém Re, pod vazkostí 0,0005 rostou o 0,1 až 0,4 % i pomaleji. Vír u stěny měl 0,29. Jiné tlumení nepomohlo, vítr 0,04 místo 0,06 ano: devět případů (tři profily, Re 20 000 až 100 000, mřížky 96 až 384) vydrželo 12 až 120 hloubek. Stojí to třetinu rychlosti.
 
 **Chyby z téhož dne, které se na web nedostaly.** Při dělení kroků vypadlo volání, které otáčí nakreslený profil a po otočení začne průměr znovu. Kontrola sledovala jen úhel v řešiči, ne obraz. Teď se volá ze stejného místa jako stěny. Průměr se bere z 20 hloubek místo 8, protože ve stallu vztlak kolísá pomalu.
+
+### Srovnání s jinými programy
+
+XFOIL ve stallu neplatí, počítá jen ustálený proud s tenkou vrstvou. Proto dvě srovnání.
+
+**Pod přetažením, NACA 0012, 4°, Re 50 000:** tunel (mřížka 288) cl 0,42 a cd 0,028, náš řešič profilů i NeuralFoil 0,54 a 0,023. Tunel tu nemá přechod do turbulence. Jones a kol. mají v 5° taky ve 2D asi 0,5 a ve 3D 0,60 až 0,64 (citováno v [Tank a kol. 2017](https://sites.usc.edu/drydenwt/files/2023/05/tank-jrsif-2017.pdf)).
+
+**Ve stallu, NACA 0012, Re 5 000** proti [Gupta a kol., JFM 954 (2023)](https://doi.org/10.1017/jfm.2022.958), obrázek 8. Mají dva různé 2D programy a měření ve vodním kanálu. Stěny jsou u nich 24 hloubek daleko. Hodnoty jsou odečtené z grafu:
+
+| Úhel | cl jejich 2D | cl náš řešič, velký tunel | cl měření | cd jejich 2D | cd náš | cd měření |
+| --- | --- | --- | --- | --- | --- | --- |
+| 6° | 0,26 | 0,27 | 0,43 | 0,08 | 0,09 | 0,09 |
+| 10° | 0,87 až 0,95 | 0,95 | 0,80 | 0,19 | 0,21 | 0,15 |
+| 14° | 0,90 až 0,96 | 0,92 | 0,76 | 0,31 | 0,32 | 0,22 |
+| 20° | 0,91 až 0,93 | 0,98 ± 0,10 | 0,76 | 0,45 | 0,49 | 0,34 |
+
+Velký tunel: 10 × 8 hloubek (6 a 14°, mřížka 96), 8 × 6 (10°, mřížka 160) a 16 × 12 (20°, mřížka 96).
+
+Řešič tedy počítá totéž co ostatní 2D programy. V tunelu aplikace (5 × 2,5) ale ve 20° vyjde cl 1,51 a cd 0,66. **Z přebytku proti měření (0,75) dělá malý tunel asi 0,55 a plochý vzduch 0,2.** Dřívější odhad, že hlavní je plochý vzduch, neplatil.
+
+Při 10° je mezi dvěma stavy skok. Mřížka 96 tam zůstala v dolním (0,58), i když má 6,8 buňky ve vrstvě. Blízko skoku tedy hranice 6,2 buňky nestačí.
+
+Kumar a De ([arXiv 2102.05252](https://arxiv.org/pdf/2102.05252)) mají při Re 5 300 a 20° ve 2D jen 0,47. S ostatními třemi programy to nesedí a nevím proč.
+
+Při Re 100 000 a 20° dávají poláry aplikace (NeuralFoil a AERODAS) pro NACA 0012 cl 0,71 a cd 0,29, pro Clark Y 0,79 a 0,30. Tunel 1,5 až 1,8 a 0,5 až 0,7.
