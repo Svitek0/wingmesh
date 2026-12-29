@@ -1,6 +1,8 @@
 import { ratesFor } from '../../core/tunnel/lattice.ts';
+import { type Around, frictionRatio, RATIO, SHARED, TAKEN, wallsAround } from '../../core/tunnel/nested.ts';
 import { type Force, pullsOf, THICKEST, type TunnelSetup, type Turning, windAfter } from '../../core/tunnel/tunnel.ts';
 import type { Walls } from '../../core/tunnel/walls.ts';
+import exchangeCode from './exchange.wgsl?raw';
 import stepCode from './step.wgsl?raw';
 
 /** Room for cells next to a wall. A body of 256 cells has about a thousand. */
@@ -16,9 +18,9 @@ const TILE = 16;
 /**
  * Steps a tile makes before it goes back to the memory. More would compute the overlap too many times.
  * Measured on an M5 with 192 cells along the chord: 1.6 billion cells per second one by one, 4.2 with three
- * and 4.8 with four.
+ * and 4.8 with four. It has to be a part of RATIO, so that both grids meet after every tile.
  */
-export const TOGETHER = 4;
+export const TOGETHER = RATIO;
 
 interface Stepping {
   pipeline: GPUComputePipeline;
@@ -55,8 +57,10 @@ export class GpuTunnel {
   private walls: Walls;
   private turning: Turning = { x: 0, y: 0, rate: 0 };
   private steps = 0;
+  /** The coarse grid around this one. */
+  private readonly around: { tunnel: GpuTunnel; exchange: Exchange } | null = null;
 
-  constructor(device: GPUDevice, setup: TunnelSetup, walls: Walls) {
+  constructor(device: GPUDevice, setup: TunnelSetup, walls: Walls, around?: Around) {
     this.device = device;
     this.setup = setup;
     this.walls = walls;
@@ -99,6 +103,10 @@ export class GpuTunnel {
 
     device.queue.writeBuffer(this.cells, 0, walls.cells as Uint32Array<ArrayBuffer>);
     this.sendWalls();
+    if (around) {
+      const tunnel = new GpuTunnel(device, around.setup, wallsAround(around.setup, setup, around.place));
+      this.around = { tunnel, exchange: new Exchange(device, this, tunnel, around) };
+    }
   }
 
   /** Puts another body into the running tunnel, or the same one turned. */
@@ -121,6 +129,22 @@ export class GpuTunnel {
 
   /** Adds steps to the work for the card. The wind and the turning stay the same during all of them. */
   step(encoder: GPUCommandEncoder, times: number): void {
+    const { around } = this;
+    if (around && times % RATIO) throw new Error(`Only ${RATIO} steps at once, the coarse grid makes one meanwhile`);
+    this.prepare(times);
+    around?.tunnel.prepare(times / RATIO);
+    const pass = encoder.beginComputePass();
+    for (let left = times; left > 0; left -= TOGETHER) {
+      this.advance(pass, Math.min(left, TOGETHER));
+      if (!around) continue;
+      around.tunnel.advance(pass, 1);
+      around.exchange.run(pass, this.current, around.tunnel.current);
+    }
+    pass.end();
+  }
+
+  /** Tells the card what holds during the next steps. */
+  private prepare(times: number): void {
     const { setup, turning } = this;
     const pulls = pullsOf(setup);
     const { bulk, odd } = ratesFor(setup.viscosity);
@@ -130,20 +154,20 @@ export class GpuTunnel {
     const wind = windAfter(this.steps, setup.warmup);
     new Float32Array(data, 16).set([setup.viscosity, bulk, odd, pulls.inlet, turning.x, turning.y, turning.rate, wind, pulls.outlet, setup.calming, THICKEST]);
     this.device.queue.writeBuffer(this.params, 0, data);
+  }
 
-    const pass = encoder.beginComputePass();
+  /** At most TOGETHER steps. */
+  private advance(pass: GPUComputePassEncoder, times: number): void {
+    const { width, height } = this.setup;
     pass.setBindGroup(0, this.sharedGroup);
     pass.setBindGroup(2, this.pushGroup);
-    let left = times;
-    for (const { pipeline, together, inner } of this.isTiled ? [this.tiled, this.plain] : [this.plain]) {
-      pass.setPipeline(pipeline);
-      for (; left >= together; left -= together) {
-        pass.setBindGroup(1, this.airGroups[this.current]);
-        pass.dispatchWorkgroups(Math.ceil(setup.width / inner), Math.ceil(setup.height / inner));
-        this.current = this.current === 0 ? 1 : 0;
-      }
+    const { pipeline, together, inner } = this.isTiled && times === TOGETHER ? this.tiled : this.plain;
+    pass.setPipeline(pipeline);
+    for (let left = times; left > 0; left -= together) {
+      pass.setBindGroup(1, this.airGroups[this.current]);
+      pass.dispatchWorkgroups(Math.ceil(width / inner), Math.ceil(height / inner));
+      this.current = this.current === 0 ? 1 : 0;
     }
-    pass.end();
   }
 
   /**
@@ -196,6 +220,57 @@ export class GpuTunnel {
   }
 
   destroy(): void {
+    this.around?.tunnel.destroy();
+    this.around?.exchange.destroy();
     for (const buffer of [...this.air, this.cells, this.params, this.links, this.beside, this.pushes, ...this.answers.map(({ buffer }) => buffer)]) buffer.destroy();
+  }
+}
+
+/** Passes the flow between two grids, see `src/core/tunnel/nested.ts`. */
+class Exchange {
+  private readonly fillEdge: GPUComputePipeline;
+  private readonly takeInside: GPUComputePipeline;
+  private readonly nest: GPUBuffer;
+  private readonly nestGroup: GPUBindGroup;
+  /** For each buffer the fine grid can be in and each one of the coarse. */
+  private readonly airGroups: readonly (readonly GPUBindGroup[])[];
+  private readonly cellsAtEdge: number;
+
+  constructor(device: GPUDevice, fine: GpuTunnel, coarse: GpuTunnel, { place }: Around) {
+    const ratio = frictionRatio(fine.setup.viscosity, coarse.setup.viscosity);
+    const data = new ArrayBuffer(32);
+    new Uint32Array(data).set([fine.setup.width, fine.setup.height, coarse.setup.width, coarse.setup.height, place.x, place.y]);
+    new Float32Array(data, 24).set([ratio]);
+    this.nest = device.createBuffer({ size: 32, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST });
+    device.queue.writeBuffer(this.nest, 0, data);
+    this.cellsAtEdge = (2 * (fine.setup.width + fine.setup.height)) / RATIO - 4;
+
+    const layoutOf = (...types: GPUBufferBindingType[]) =>
+      device.createBindGroupLayout({ entries: types.map((type, binding) => ({ binding, visibility: GPUShaderStage.COMPUTE, buffer: { type } })) });
+    const nest = layoutOf('uniform');
+    const airs = layoutOf('storage', 'storage');
+    this.nestGroup = device.createBindGroup({ layout: nest, entries: [{ binding: 0, resource: { buffer: this.nest } }] });
+    this.airGroups = fine.air.map((inside) =>
+      coarse.air.map((outside) =>
+        device.createBindGroup({ layout: airs, entries: [inside, outside].map((buffer, binding) => ({ binding, resource: { buffer } })) }),
+      ),
+    );
+    const layout = device.createPipelineLayout({ bindGroupLayouts: [nest, airs] });
+    const module = device.createShaderModule({ code: `const RATIO = ${RATIO}u;\nconst SHARED = ${SHARED}u;\n${exchangeCode}` });
+    this.fillEdge = device.createComputePipeline({ layout, compute: { module, entryPoint: 'fillEdge' } });
+    this.takeInside = device.createComputePipeline({ layout, compute: { module, entryPoint: 'takeInside' } });
+  }
+
+  run(pass: GPUComputePassEncoder, fine: 0 | 1, coarse: 0 | 1): void {
+    pass.setBindGroup(0, this.nestGroup);
+    pass.setBindGroup(1, this.airGroups[fine][coarse]);
+    pass.setPipeline(this.fillEdge);
+    pass.dispatchWorkgroups(this.cellsAtEdge);
+    pass.setPipeline(this.takeInside);
+    pass.dispatchWorkgroups(Math.ceil(this.cellsAtEdge / WORKGROUP), TAKEN);
+  }
+
+  destroy(): void {
+    this.nest.destroy();
   }
 }

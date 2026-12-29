@@ -47,8 +47,10 @@ export interface Flow {
 }
 
 /** What friction adds to direction i. */
-const friction = (i: number, { u, v, pxx, pxy }: Flow): number =>
-  ((CX[i] * CX[i] - CY[i] * CY[i]) * (pxx - (u * u - v * v)) + CX[i] * CY[i] * (pxy - u * v)) / 4;
+export function friction(i: number, { u, v, pxx, pxy }: Flow): number {
+  const [x, y] = [CX[i], CY[i]];
+  return ((x * x - y * y) * (pxx - (u * u - v * v)) + x * y * (pxy - u * v)) / 4;
+}
 
 /** Part of the full wind after some steps, without a jump or a kink. */
 export function windAfter(steps: number, warmup: number): number {
@@ -120,17 +122,17 @@ export class Tunnel {
   }
 
   private flowIn(cell: number): Flow {
+    const { air } = this;
     const count = this.setup.width * this.setup.height;
-    const flow = { rho: 0, u: 0, v: 0, pxx: 0, pxy: 0 };
-    for (let i = 0; i < 9; i++) {
-      const f = this.air[i * count + cell];
-      flow.rho += f;
-      flow.u += CX[i] * f;
-      flow.v += CY[i] * f;
-      flow.pxx += (CX[i] * CX[i] - CY[i] * CY[i]) * f;
-      flow.pxy += CX[i] * CY[i] * f;
-    }
-    return flow;
+    const [f1, f2, f3, f4] = [air[count + cell], air[2 * count + cell], air[3 * count + cell], air[4 * count + cell]];
+    const [f5, f6, f7, f8] = [air[5 * count + cell], air[6 * count + cell], air[7 * count + cell], air[8 * count + cell]];
+    return {
+      rho: air[cell] + f1 + f2 + f3 + f4 + f5 + f6 + f7 + f8,
+      u: f1 - f3 + f5 - f6 - f7 + f8,
+      v: f2 - f4 + f5 + f6 - f7 - f8,
+      pxx: f1 - f2 + f3 - f4,
+      pxy: f5 - f6 + f7 - f8,
+    };
   }
 
   /** What arrives in direction i next to a wall: straight from the neighbour, or bounced back. */
@@ -176,6 +178,7 @@ export class Tunnel {
     const { air: f, next, shears } = this;
     const { bulk, odd } = ratesFor(this.setup.viscosity);
     const { cells } = this.walls;
+    const solid = SOLID; // in the tests every look at something imported costs time
     const count = w * height;
     const wind = windAfter(++this.steps, this.setup.warmup);
     this.force = { x: 0, y: 0 };
@@ -184,7 +187,7 @@ export class Tunnel {
       for (let x = 1; x < w - 1; x++) {
         const c = y * w + x;
         const kind = cells[c];
-        if (kind === SOLID) {
+        if (kind === solid) {
           for (let i = 0; i < 9; i++) next[i * count + c] = 0;
           continue;
         }

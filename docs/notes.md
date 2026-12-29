@@ -1181,13 +1181,13 @@ Martin se zeptal, jak může profil v tunelu ve 20° pořád nést, když je jas
 
 **Síla se počítá správně.** Druhý výpočet nezná stěnu profilu: vezme krabici kolem něj, sečte hybnost, která za jeden krok přejde přes její okraj, a odečte, co přibylo uvnitř. Vztlak sedí na 0,01 %, odpor do 0,3 %, i ve stallu a pro dvě velikosti krabice. Vítr má v průměru správnou rychlost, okamžitě kolísá o 4 %.
 
-**Při Re 1 000 sedí i stall.** NACA 0012 ve velkém tunelu proti [článku](https://arxiv.org/pdf/2006.10487) (obrázky 10 a 11): 8° cl 0,318 / 0,32, 16° 0,75 / 0,73, 20° 0,97 / 0,90. Hlídá to nový test `stall.test.ts`.
+**Při Re 1 000 sedí i stall.** NACA 0012 ve velkém tunelu proti [článku](https://arxiv.org/pdf/2006.10487) (obrázky 10 a 11): 8° cl 0,318 / 0,32, 16° 0,75 / 0,73, 20° 0,97 / 0,90. Hlídá to test `stall.test.ts`.
 
 **Přehnaný vztlak má dvě příčiny.** NACA 0012, 20°, Re 10 000, mřížka 96:
 
 | Tunel (délky a výšky v hloubkách) | cl | cd |
 | --- | --- | --- |
-| 5 × 2,5 (v aplikaci) | 1,63 | 0,68 |
+| 5 × 2,5 (tehdy v aplikaci) | 1,63 | 0,68 |
 | 8 × 5 | 1,26 | 0,56 |
 | 16 × 12 | 1,11 ± 0,08 | 0,52 |
 | měření | 0,58 | 0,30 |
@@ -1197,7 +1197,7 @@ Martin se zeptal, jak může profil v tunelu ve 20° pořád nést, když je jas
 1. *Plochý vzduch.* Skutečné víry se rozpadnou do třetího rozměru, ve 2D zůstanou celé a jejich podtlak drží nad profilem. To je vlastnost 2D, ne chyba, a žádná mřížka ji nespraví. Pro válce to popsali Mittal a Balachandar, Physics of Fluids 7 (1995).
 2. *Malý tunel.* Víry se opírají o stěny a konec tunelu. Pod přetažením to skoro nevadí (Clark Y, 8°: 0,71 proti 0,68 v tunelu 8 × 5).
 
-V tunelu aplikace je proto vztlak ve stallu 2,4 až 4,2 krát větší než měření (16, 20 a 24°, Re 10 000 a 100 000) a odpor 2 až 2,4 krát. Aplikace to napíše k číslům, když je průměrný odpor nad 0,25.
+V tunelu aplikace byl proto vztlak ve stallu 2,4 až 4,2 krát větší než měření (16, 20 a 24°, Re 10 000 a 100 000) a odpor 2 až 2,4 krát. Tentýž den se to opravilo druhou mřížkou, viz níže.
 
 **Rozpad při vysokém Re.** NACA 0012 ve 20° se na mřížce 192 rozpadl po 10 hloubkách (Re 50 000) a 40 hloubkách (Re 100 000). Vlastní čísla ukázala dvě hranice: nad 0,21 buňky za krok rostou krátké vlny o 5 % za krok při každém Re, pod vazkostí 0,0005 rostou o 0,1 až 0,4 % i pomaleji. Vír u stěny měl 0,29. Jiné tlumení nepomohlo, vítr 0,04 místo 0,06 ano: devět případů (tři profily, Re 20 000 až 100 000, mřížky 96 až 384) vydrželo 12 až 120 hloubek. Stojí to třetinu rychlosti.
 
@@ -1227,3 +1227,43 @@ Při 10° je mezi dvěma stavy skok. Mřížka 96 tam zůstala v dolním (0,58),
 Kumar a De ([arXiv 2102.05252](https://arxiv.org/pdf/2102.05252)) mají při Re 5 300 a 20° ve 2D jen 0,47. S ostatními třemi programy to nesedí a nevím proč.
 
 Při Re 100 000 a 20° dávají poláry aplikace (NeuralFoil a AERODAS) pro NACA 0012 cl 0,71 a cd 0,29, pro Clark Y 0,79 a 0,30. Tunel 1,5 až 1,8 a 0,5 až 0,7.
+
+### Druhá mřížka kolem tunelu
+
+Martin: „je divný mít funkci, která je takhle moc nepřesná, šlo by to opravit?“ Šlo, z větší části. Obrázek zůstal 5 × 2,5 hloubky, ale kolem něj je teď hrubá mřížka 12 × 10 hloubek (`nested.ts`, na kartě `exchange.wgsl`).
+
+**Princip.** Hrubá buňka je široká jako 4 jemné a její krok trvá jako 4 jemné. Vítr je pak v obou mřížkách stejný počet buněk za krok a zvuk taky, takže hustota i rychlost se předávají beze změny. Tření ne, protože se v buňce měří na jeden krok. Po srážce v ní zbude `Π = −(2/3)(1/s − 1) S`, kde `s` je tlumení smyku a `S` rychlost deformace za krok, v jemné buňce čtyřikrát menší:
+
+`Π_jemná / Π_hrubá = 1/4 · (1/s_j − 1) / (1/s_h − 1)`
+
+Zdroje: Filippova a Hänel, J. Comput. Phys. 147 (1998), Lagrava a kol., J. Comput. Phys. 231 (2012).
+
+**Bez dopočítávání v čase.** Každý jemný krok zkazí na okraji jednu řadu buněk, protože zvenku nic nepřiletí. Po čtyřech krocích jsou zkažené čtyři řady, přesně jedna hrubá buňka, a hrubá mřížka je mezitím ve stejném čase. Tak se přepíšou z ní (kubicky z 5 × 5 hrubých buněk) a hrubé buňky o dvě řady hlouběji dostanou průměr z jemných. Čtyři kroky najednou dělaly dlaždice už předtím, takže se nic nezpomalilo čekáním.
+
+**Kontroly.**
+- Parabola v kanálu projde jemnou částí s chybou pod 0,5 %. Se špatným poměrem tření by se zlomila.
+- Vír vyletí z jemné mřížky ven: uvnitř se liší od jedné velké jemné mřížky nejvýš o 1,5 %, venku o 7 %, z toho 6 % dělá hrubá mřížka sama.
+- Karta a TypeScript se po 1 200 krocích liší o 7 milióntin.
+- NACA 0012, 16°, Re 1 000, stejně hrubé buňky: dvě mřížky cl 0,701, jedna velká 0,697.
+
+**Výsledky, NACA 0012, Re 5 000, proti Guptovi** (mřížka 160, okolí 16 × 12, 25 až 70 hloubek):
+
+| Úhel | cl jejich 2D | cl tunel | cl měření | cd jejich 2D | cd tunel | cd měření |
+| --- | --- | --- | --- | --- | --- | --- |
+| 10° | 0,87 až 0,95 | 0,92 | 0,80 | 0,19 | 0,20 | 0,15 |
+| 14° | 0,90 až 0,96 | 0,99 | 0,76 | 0,31 | 0,33 | 0,22 |
+| 20° | 0,91 až 0,93 | 1,03 ± 0,06 | 0,76 | 0,45 | 0,50 | 0,34 |
+
+Přímo v aplikaci (mřížky 96 a 192): 4° 0,16 a 0,062 (Gupta 0,15 a 0,06), 8° 0,40 a 0,112 (0,39 až 0,40 a 0,11), 20° 0,92 a 0,47.
+
+**Velikost okolí, 20°, Re 5 000:** 8 × 6 cl 1,08, 10 × 8 1,05, 12 × 10 0,98, 16 × 12 0,97, 24 × 20 0,94, každé ± 0,03 až 0,07.
+
+**Vysoké Re zůstává přehnané.** Re 100 000 a 20°: cl 1,26 až 1,39 a cd 0,55 až 0,59 místo 1,8 a 0,67. Poláry aplikace mají 0,71 a 0,29, měření 0,58 a 0,30. Okolí 8 × 6 i 20 × 16 dají totéž a mřížka 192 taky, takže zbytek je nejspíš plochý vzduch: víry se nemohou rozpadnout. Jiný 2D program pro tohle Re jsem k porovnání nenašel. Spravilo by to jen 3D.
+
+**Rozpad hrubé mřížky.** Re 100 000 na mřížce 96 se rozpadl po 68 hloubkách, u horní stěny hrubé mřížky. Vazkost na krok je v ní čtvrtinová, tedy hluboko pod 0,0005, kde rostou krátké vlny. Teď pod 0,0005 neklesne. Víry daleko za profilem tím zeslábnou o něco dřív, síly se nezměnily (zkoušeno 0,0001, 0,0003 a 0,001) a 250 hloubek to vydrželo.
+
+**Test stallu měl štěstí.** Průměroval 12. až 24. hloubku na 32 buňkách a prošel. Jenže proud se při Re 1 000 ustaluje asi 35 hloubek a potom má na těch 32 buňkách odpor o 18 % větší. Teď test běží na 64 buňkách a průměruje až od 35. hloubky, tolerance zůstala 10 %. Vychází cl 0,77 a cd 0,33 (0,73 a 0,31).
+
+**Rozběh ve stallu.** Prvních 24 hloubek je vztlak vyšší (20°, Re 5 000, mřížka 192: 1,30, potom 0,99). Aplikace u čísel do té doby píše „settling“ a potom je z průměru vyhodí.
+
+**Rychlost** na M5: mřížka 192 1,3 hloubky za vteřinu (dřív 1,4 až 1,8), 288 0,37 (0,4), 384 0,15 (0,16). Do mřížky 128 běží pořád na strop 3,5.

@@ -41,9 +41,8 @@ Grafy, model ploch a list návrhu jsou hotové ve fázi 8.
 
 ## Tunel
 
-- Větší tunel, 8 × 5 hloubek, na obrazovce jen jeho střed. Ve stallu by vztlak klesl z 1,6 na 1,3 (měření 0,6), ale tunel by byl třikrát pomalejší a zabral třikrát víc paměti.
-- **Nejlepší cesta ke správným silám ve stallu:** nechat dnešní tunel a kolem něj přidat hrubou mřížku, aby stěny byly daleko. Vztlak ve 20° by klesl z 1,5 asi na 1,0 jako u ostatních 2D programů (měření 0,6 až 0,8). Okolí 10 × 8 hloubek s dvakrát většími buňkami by stálo asi 1,7× víc práce.
-- Jemná mřížka jen kolem profilu a hrubá jinde. Buněk by bylo asi čtyřikrát míň, ale dlaždice by se musely po každém kroku zastavit na rozhraní, takže by zbylo zrychlení nejspíš dvakrát.
+- Ještě jemnější třetí mřížka jen těsně kolem profilu. Výměna mezi mřížkami už existuje, takže by šla použít znovu, a vysoké Re by konečně mělo dost buněk ve vrstvě u povrchu.
+- Ve stallu ukázat vedle čísel z tunelu i vztlak a odpor z Airfoils pro stejný úhel a Re.
 
 ## Profily
 

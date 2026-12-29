@@ -35,8 +35,13 @@ const KEYS: Record<What, { ends: readonly [string, string]; colors: readonly str
 };
 /** Chords of air on the chart and in the averages. Stalled air swings so slowly that fewer would not do. */
 const SHOWN = 20;
-/** The wind has to grow and blow away the start, in chords. A turn makes a big swirl that has to leave too. */
-const [SETTLED, AFTER_TURN] = [6, 4];
+/**
+ * The wind has to grow and blow away the start, in chords, and the big swirl after a turn has to leave too. Stalled air
+ * needs much longer: NACA 0012 at 20 degrees had a lift of 1.3 until then and 1.0 after.
+ */
+const [SETTLED, STALL_SETTLED] = [6, 24];
+/** Shortest average, in chords. Stalled air swings once in two or more, so less would be just luck. */
+const LEAST = 3;
 /** The numbers and the chart change four times a second, more could not be read. */
 const PATIENCE = 250;
 
@@ -54,8 +59,8 @@ export function createTunnelScreen(library: FoilLibrary): TunnelScreen {
   let wingLevel: number | null = null;
   let what: What = 'swirls';
   let readings: Reading[] = [];
-  /** Averages take only what came later. */
-  let calmSince = SETTLED;
+  /** When the airfoil turned last, zero is the start. */
+  let turnedAt = 0;
   let shownAt = 0;
 
   let canvas = el('canvas', { ariaLabel: 'The air flowing around the airfoil' });
@@ -163,7 +168,7 @@ export function createTunnelScreen(library: FoilLibrary): TunnelScreen {
 
   function restart(): void {
     readings = [];
-    calmSince = SETTLED;
+    turnedAt = 0;
     place(degToRad(alpha));
     show();
     if (!view) return;
@@ -188,7 +193,7 @@ export function createTunnelScreen(library: FoilLibrary): TunnelScreen {
     const isCoarse = cellsInLayer(cells, reynolds) < FEWEST_CELLS;
     const finer = GRIDS.find((other) => cellsInLayer(other, reynolds) >= FEWEST_CELLS);
     caution.replaceChildren(
-      ...(isStalled ? [el('strong', {}, 'Stalled. The tunnel is small and its flow is flat, so lift and drag can come out two to four times too high.'), ' '] : []),
+      ...(isStalled ? [el('strong', {}, 'Stalled. Real swirls break up and these cannot, so lift and drag can be about twice too high.'), ' '] : []),
       ...(isCoarse
         ? [
             el('strong', {}, `${finer ? 'This grid is too coarse' : 'No grid here is fine enough'} for Reynolds ${thousands(reynolds)}, lift and drag can be far off.`),
@@ -220,8 +225,7 @@ export function createTunnelScreen(library: FoilLibrary): TunnelScreen {
     view.onGrid = showGrid;
     view.onTurn = (now) => {
       place(now);
-      const { time } = readings[readings.length - 1] ?? { time: 0 };
-      calmSince = Math.max(SETTLED, time + AFTER_TURN);
+      turnedAt = readings[readings.length - 1]?.time ?? 0;
     };
     view.onReading = (reading) => {
       // A new start may still get an answer from the old one.
@@ -239,8 +243,10 @@ export function createTunnelScreen(library: FoilLibrary): TunnelScreen {
   function show(): void {
     const { time } = readings[readings.length - 1] ?? { time: 0 };
     readings = readings.filter((reading) => reading.time > time - SHOWN);
+    const isSettling = isStalled && time < turnedAt + STALL_SETTLED + LEAST;
+    const calmSince = turnedAt + (isStalled && !isSettling ? STALL_SETTLED : SETTLED);
     const taken = readings.filter((reading) => reading.time > calmSince);
-    const isReady = taken.length > 0 && time - calmSince > 1;
+    const isReady = taken.length > 0 && time - calmSince > LEAST;
     const wasStalled = isStalled;
     isStalled = isReady && taken.reduce((sum, { cd }) => sum + cd, 0) / taken.length > STALLED;
     if (isStalled !== wasStalled) warn();
@@ -250,7 +256,7 @@ export function createTunnelScreen(library: FoilLibrary): TunnelScreen {
         const [least, most] = [Math.min(...values), Math.max(...values)];
         const swings = isReady && most - least > 0.02;
         return [
-          pair(name === 'cl' ? 'Lift, cl' : 'Drag, cd', isReady ? minus(values.reduce((a, b) => a + b, 0) / values.length, name === 'cl' ? 2 : 3) : '…'),
+          pair(`${name === 'cl' ? 'Lift, cl' : 'Drag, cd'}${isSettling ? ', settling' : ''}`, isReady ? minus(values.reduce((a, b) => a + b, 0) / values.length, name === 'cl' ? 2 : 3) : '…'),
           pair('swings', swings ? `${minus(least, 2)} to ${minus(most, 2)}` : isReady ? 'no' : '…'),
         ];
       }),

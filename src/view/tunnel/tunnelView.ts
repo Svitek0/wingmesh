@@ -1,3 +1,4 @@
+import { coarseViscosity, RATIO } from '../../core/tunnel/nested.ts';
 import type { Force } from '../../core/tunnel/tunnel.ts';
 import { wallsOf } from '../../core/tunnel/walls.ts';
 import { GpuTunnel, TOGETHER } from './gpuTunnel.ts';
@@ -8,10 +9,13 @@ type Point = readonly [x: number, y: number];
 export type What = 'swirls' | 'speed' | 'pressure';
 const WHATS: readonly What[] = ['swirls', 'speed', 'pressure'];
 
-/** Size of the tunnel in chords. The leading edge is this far from the inlet. */
+/** The part of the tunnel in the picture, in chords. The leading edge is this far from its beginning. */
 export const TUNNEL = { length: 5, height: 2.5, nose: 1.25 };
-/** The last part of it calms the air down, in chords. */
-const CALMING = 0.6;
+/**
+ * The whole tunnel, where only the coarse grid is. The last chord calms the air down. In a tunnel as small as the
+ * picture a stalled airfoil had half more lift. A larger one than this does not change it any more, see docs/notes.md.
+ */
+const WHOLE = { length: 12, height: 10, before: 2.75, calming: 1 };
 /** Airfoils turn around a quarter of the chord. */
 export const PIVOT = 0.25;
 /** Cells along the chord that can be chosen. */
@@ -185,9 +189,14 @@ export class TunnelView {
     const { chord, device } = this;
     const [width, height] = [TUNNEL.length * chord, TUNNEL.height * chord];
     const walls = wallsOf(placed(this.outline, this.alpha, chord), width, height);
-    const inflow = new Float32Array(height).fill(WIND);
-    const setup = { width, height, viscosity: (WIND * chord) / this.reynolds, inflow, sides: 'sliding', openEnd: 'inlet', calming: chord * CALMING, warmup: chord / WIND } as const;
-    const tunnel = new GpuTunnel(device, setup, walls);
+    const viscosity = (WIND * chord) / this.reynolds;
+    const ends = { sides: 'sliding', openEnd: 'inlet', warmup: chord / WIND } as const;
+    const setup = { ...ends, width, height, viscosity, inflow: new Float32Array(height), calming: 0 };
+    const large = chord / RATIO;
+    const inflow = new Float32Array(WHOLE.height * large).fill(WIND);
+    const whole = { ...ends, width: WHOLE.length * large, height: inflow.length, viscosity: coarseViscosity(viscosity), inflow, calming: WHOLE.calming * large, warmup: large / WIND };
+    const place = { x: WHOLE.before * large, y: ((WHOLE.height - TUNNEL.height) / 2) * large };
+    const tunnel = new GpuTunnel(device, setup, walls, { setup: whole, place });
     const { STORAGE_BINDING, TEXTURE_BINDING } = GPUTextureUsage;
     const textures = device.createTexture({ size: [width, height], format: 'rgba16float', usage: STORAGE_BINDING | TEXTURE_BINDING });
 
