@@ -1,9 +1,8 @@
 import { type Airfoil, airfoilIds, airfoilName, type Contour, contourOf } from '../core/airfoils.ts';
 import { outlineOfContour } from '../core/foil/outline.ts';
-import { cellsInLayer } from '../core/tunnel/tunnel.ts';
 import { degToRad } from '../core/units.ts';
 import { onThemeChange, styleOf } from '../theme.ts';
-import { GRIDS, hasTunnel, placed, type Reading, TUNNEL, TunnelView, USUAL_GRID, type What } from '../view/tunnel/tunnelView.ts';
+import { GRIDS, hasTunnel, isFineEnough, placed, type Reading, TUNNEL, TunnelView, usualGrid, type What } from '../view/tunnel/tunnelView.ts';
 import { chart } from './chartBox.ts';
 import { button, el, select } from './dom.ts';
 import type { FoilLibrary } from './foilLibrary.ts';
@@ -23,8 +22,11 @@ export interface TunnelScreen {
 }
 
 const SPEEDS = [1000, 2000, 5000, 10_000, 20_000, 50_000, 100_000];
-/** With 6.1 cells across the layer at the surface the drag was still 60 % off, with 6.4 it was 12 %. See docs/notes.md. */
-const FEWEST_CELLS = 6.2;
+/**
+ * From here on real air at the surface becomes turbulent, which the flat one cannot. The drag of NACA 4412 at 4 degrees
+ * was a quarter above the one from Airfoils at 50 000. At 100 000 it was 90 % above on grid 384 and 60 % on 512.
+ */
+const TURBULENT = 50_000;
 /** Average drag that only a stalled airfoil has. */
 const STALLED = 0.25;
 /** What the colors mean, from the low end to the high one. The style names are the colors. */
@@ -36,10 +38,11 @@ const KEYS: Record<What, { ends: readonly [string, string]; colors: readonly str
 /** Chords of air on the chart and in the averages. Stalled air swings so slowly that fewer would not do. */
 const SHOWN = 20;
 /**
- * The wind has to grow and blow away the start, in chords, and the big swirl after a turn has to leave too. Stalled air
- * needs much longer: NACA 0012 at 20 degrees had a lift of 1.3 until then and 1.0 after.
+ * The wind has to grow and blow away the start, in chords, and the big swirl after a turn has to leave too. The lift of
+ * NACA 4412 at 4 degrees was 0.45 after 6 chords, 0.68 after 10 and 0.85 from 12 on. Stalled air needs much longer:
+ * NACA 0012 at 20 degrees had 1.3 until then and 1.0 after. The first numbers come sooner and say that they settle.
  */
-const [SETTLED, STALL_SETTLED] = [6, 24];
+const [FIRST, SETTLED, STALL_SETTLED] = [6, 12, 24];
 /** Shortest average, in chords. Stalled air swings once in two or more, so less would be just luck. */
 const LEAST = 3;
 /** The numbers and the chart change four times a second, more could not be read. */
@@ -52,9 +55,9 @@ export function createTunnelScreen(library: FoilLibrary): TunnelScreen {
   let onClose = () => {};
   let reynolds = 5000;
   let alpha = 8;
-  /** Cells along the chord. Null until the user chooses, then the tunnel takes what the card can do. */
+  /** Cells along the chord. Until the user chooses it is null and the tunnel takes one by itself. */
   let grid: number | null = null;
-  let cells: number = USUAL_GRID;
+  let cells = usualGrid(reynolds);
   let isStalled = false;
   let wingLevel: number | null = null;
   let what: What = 'swirls';
@@ -135,7 +138,7 @@ export function createTunnelScreen(library: FoilLibrary): TunnelScreen {
         { className: 'foil-air trial' },
         angle.element,
         el('label', { title: 'Speed times chord. It says how strong friction is.' }, el('span', {}, 'Reynolds'), speeds),
-        el('label', { title: 'Cells along the chord. High Reynolds numbers need more of them, and then the air moves slower.' }, el('span', {}, 'Grid'), grids),
+        el('label', { title: 'Cells along the chord, right at the airfoil. High Reynolds numbers need more of them, and then the air moves slower.' }, el('span', {}, 'Grid'), grids),
         el('label', {}, el('span', {}, 'Colors'), whats),
         el('label', {}, smoke, el('span', {}, 'Smoke')),
       ),
@@ -190,8 +193,8 @@ export function createTunnelScreen(library: FoilLibrary): TunnelScreen {
   }
 
   function warn(): void {
-    const isCoarse = cellsInLayer(cells, reynolds) < FEWEST_CELLS;
-    const finer = GRIDS.find((other) => cellsInLayer(other, reynolds) >= FEWEST_CELLS);
+    const isCoarse = !isFineEnough(cells, reynolds);
+    const finer = GRIDS.find((other) => isFineEnough(other, reynolds));
     caution.replaceChildren(
       ...(isStalled ? [el('strong', {}, 'Stalled. Real swirls break up and these cannot, so lift and drag can be about twice too high.'), ' '] : []),
       ...(isCoarse
@@ -200,6 +203,7 @@ export function createTunnelScreen(library: FoilLibrary): TunnelScreen {
             finer ? ` Take grid ${finer}. ` : ' ',
           ]
         : []),
+      ...(!isStalled && reynolds >= TURBULENT ? [el('strong', {}, 'Real air becomes turbulent here and this cannot, so the drag can be about twice too high.'), ' '] : []),
       isStalled ? '' : 'The flow is flat, so its swirls stay larger than real ones. ',
       `${wingLevel ? `The wing flies at Reynolds ${thousands(wingLevel)}, take` : 'Take'} the numbers for the airplane from Airfoils.`,
     );
@@ -243,8 +247,9 @@ export function createTunnelScreen(library: FoilLibrary): TunnelScreen {
   function show(): void {
     const { time } = readings[readings.length - 1] ?? { time: 0 };
     readings = readings.filter((reading) => reading.time > time - SHOWN);
-    const isSettling = isStalled && time < turnedAt + STALL_SETTLED + LEAST;
-    const calmSince = turnedAt + (isStalled && !isSettling ? STALL_SETTLED : SETTLED);
+    const settled = turnedAt + (isStalled ? STALL_SETTLED : SETTLED);
+    const isSettling = time <= settled + LEAST;
+    const calmSince = isSettling ? turnedAt + FIRST : settled;
     const taken = readings.filter((reading) => reading.time > calmSince);
     const isReady = taken.length > 0 && time - calmSince > LEAST;
     const wasStalled = isStalled;
@@ -298,7 +303,7 @@ export function createTunnelScreen(library: FoilLibrary): TunnelScreen {
       angle.show(alpha);
       showKey();
       wingLevel = level;
-      showGrid(grid ?? USUAL_GRID);
+      showGrid(grid ?? usualGrid(reynolds));
       place(degToRad(alpha));
       if (hasTunnel()) void begin();
       else complain(NO_CARD);

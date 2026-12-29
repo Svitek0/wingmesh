@@ -57,8 +57,12 @@ export class GpuTunnel {
   private walls: Walls;
   private turning: Turning = { x: 0, y: 0, rate: 0 };
   private steps = 0;
-  /** The coarse grid around this one. */
+  /** The coarse grid around this one, which may have another one around it. */
   private readonly around: { tunnel: GpuTunnel; exchange: Exchange } | null = null;
+  /** Steps since both met. */
+  private since = 0;
+  /** After this many steps all grids are at the same time. */
+  readonly meeting: number;
 
   constructor(device: GPUDevice, setup: TunnelSetup, walls: Walls, around?: Around) {
     this.device = device;
@@ -104,9 +108,15 @@ export class GpuTunnel {
     device.queue.writeBuffer(this.cells, 0, walls.cells as Uint32Array<ArrayBuffer>);
     this.sendWalls();
     if (around) {
-      const tunnel = new GpuTunnel(device, around.setup, wallsAround(around.setup, setup, around.place));
+      const tunnel = new GpuTunnel(device, around.setup, wallsAround(around.setup, setup, around.place), around.around);
       this.around = { tunnel, exchange: new Exchange(device, this, tunnel, around) };
     }
+    this.meeting = this.around ? RATIO * this.around.tunnel.meeting : 1;
+  }
+
+  /** The grid around this one. */
+  get outer(): GpuTunnel | null {
+    return this.around?.tunnel ?? null;
   }
 
   /** Puts another body into the running tunnel, or the same one turned. */
@@ -129,22 +139,30 @@ export class GpuTunnel {
 
   /** Adds steps to the work for the card. The wind and the turning stay the same during all of them. */
   step(encoder: GPUCommandEncoder, times: number): void {
-    const { around } = this;
-    if (around && times % RATIO) throw new Error(`Only ${RATIO} steps at once, the coarse grid makes one meanwhile`);
+    if (times % this.meeting) throw new Error(`Only ${this.meeting} steps at once, the largest cells make one meanwhile`);
     this.prepare(times);
-    around?.tunnel.prepare(times / RATIO);
     const pass = encoder.beginComputePass();
-    for (let left = times; left > 0; left -= TOGETHER) {
-      this.advance(pass, Math.min(left, TOGETHER));
-      if (!around) continue;
-      around.tunnel.advance(pass, 1);
+    this.go(pass, times);
+    pass.end();
+  }
+
+  /** Steps of this grid and of all around it. */
+  private go(pass: GPUComputePassEncoder, times: number): void {
+    const { around } = this;
+    for (let left = times; left > 0; ) {
+      const now = Math.min(left, TOGETHER - this.since);
+      this.advance(pass, now);
+      left -= now;
+      this.since = (this.since + now) % RATIO;
+      if (!around || this.since > 0) continue;
+      around.tunnel.go(pass, 1);
       around.exchange.run(pass, this.current, around.tunnel.current);
     }
-    pass.end();
   }
 
   /** Tells the card what holds during the next steps. */
   private prepare(times: number): void {
+    this.around?.tunnel.prepare(times / RATIO);
     const { setup, turning } = this;
     const pulls = pullsOf(setup);
     const { bulk, odd } = ratesFor(setup.viscosity);

@@ -1,7 +1,7 @@
 import { expect, test } from 'vitest';
 import { nacaAirfoil } from '../foil/naca.ts';
 import { outlineOfContour } from '../foil/outline.ts';
-import { NestedTunnel, RATIO } from './nested.ts';
+import { coarseViscosity, NestedTunnel, RATIO } from './nested.ts';
 import { wallsOf } from './walls.ts';
 
 // NACA 0012 at 16 degrees and Reynolds 1000, where the air tears off in regular swirls. Read from figures 10
@@ -17,16 +17,18 @@ test('average lift and drag of a stalled airfoil', () => {
   );
   const large = chord / RATIO;
   const inflow = new Float32Array(6 * large).fill(speed);
-  const around = { width: 8 * large, height: 6 * large, inflow, sides: 'sliding', openEnd: 'inlet', calming: large, warmup: large / speed } as const;
-  const place = { x: 2.25 * large, y: 2.375 * large };
-  const tunnel = new NestedTunnel({ width, height }, around, place, (speed * chord) / reynolds, wallsOf(outline, width, height));
+  const viscosity = (speed * chord) / reynolds;
+  const ends = { sides: 'sliding', openEnd: 'inlet' } as const;
+  const setup = { ...ends, width, height, viscosity, inflow: new Float32Array(height), calming: 0, warmup: chord / speed };
+  const whole = { ...ends, width: 8 * large, height: 6 * large, viscosity: coarseViscosity(viscosity), inflow, calming: large, warmup: large / speed };
+  const tunnel = new NestedTunnel(setup, wallsOf(outline, width, height), { setup: whole, place: { x: 2.25 * large, y: 2.375 * large } });
   // It takes this long until all swirls are the same.
-  tunnel.step((35 * large) / speed);
-  const [sum, times] = [{ x: 0, y: 0 }, (8 * large) / speed];
+  tunnel.step((35 * chord) / speed);
+  const [sum, times] = [{ x: 0, y: 0 }, (8 * chord) / speed / RATIO];
   for (let n = 0; n < times; n++) {
-    tunnel.step(1);
-    sum.x += tunnel.fine.force.x / times;
-    sum.y += tunnel.fine.force.y / times;
+    tunnel.step(RATIO);
+    sum.x += tunnel.grid.force.x / times;
+    sum.y += tunnel.grid.force.y / times;
   }
   const unit = 0.5 * speed ** 2 * chord;
   const [lift, drag] = [sum.y / unit, sum.x / unit];

@@ -1,7 +1,7 @@
-import { coarseViscosity, RATIO } from '../../core/tunnel/nested.ts';
-import type { Force } from '../../core/tunnel/tunnel.ts';
-import { wallsOf } from '../../core/tunnel/walls.ts';
-import { GpuTunnel, TOGETHER } from './gpuTunnel.ts';
+import { type Around, coarseViscosity, RATIO, SHARED, TAKEN } from '../../core/tunnel/nested.ts';
+import { cellsInLayer, type Force, type TunnelSetup } from '../../core/tunnel/tunnel.ts';
+import { type Walls, wallsOf } from '../../core/tunnel/walls.ts';
+import { GpuTunnel } from './gpuTunnel.ts';
 import pictureCode from './picture.wgsl?raw';
 
 type Point = readonly [x: number, y: number];
@@ -18,17 +18,34 @@ export const TUNNEL = { length: 5, height: 2.5, nose: 1.25 };
 const WHOLE = { length: 12, height: 10, before: 2.75, calming: 1 };
 /** Airfoils turn around a quarter of the chord. */
 export const PIVOT = 0.25;
-/** Cells along the chord that can be chosen. */
-export const GRIDS = [96, 128, 192, 288, 384] as const;
-/** The first one. A card that cannot keep up gets a coarser one, unless the user has chosen. */
-export const USUAL_GRID = 192;
+/**
+ * The fine grid right around the airfoil, its corner is counted from the one of the picture. The picture has cells
+ * RATIO times larger. An airfoil at any angle on the slider fits in with a reserve of a tenth of the chord.
+ */
+const NEAR = { x: 1, y: 0.8125, length: 1.75, height: 0.875 };
+/** Fine cells along the chord that can be chosen. The largest cells are 16 times larger and must fit everywhere. */
+export const GRIDS = [192, 256, 384, 512, 768] as const;
+/**
+ * Cells across the layer at the surface. With 5.7 the drag was a third above the one from a finer grid and the air did
+ * not come back to the airfoil, with 6.1 it did, the lift was 4 % off and the drag 20 %. See the end of docs/notes.md.
+ */
+const FEWEST_CELLS = 6;
+export const isFineEnough = (chord: number, reynolds: number): boolean => cellsInLayer(chord, reynolds) >= FEWEST_CELLS;
+/** These two run well on an average card. The first one is enough up to Reynolds 20 000. */
+const USUAL_GRIDS = [256, 384] as const;
+/** The grid for the air, until the user chooses another. */
+export const usualGrid = (reynolds: number): number => (isFineEnough(USUAL_GRIDS[0], reynolds) ? USUAL_GRIDS[0] : USUAL_GRIDS[1]);
+/** The least viscosity in the picture, in its own cells. See `coarseViscosity`. */
+const PICTURE_VISCOSITY = 0.0001;
 /**
  * Speed of the wind in cells per step. Around a stalled airfoil the air is up to five times faster, and above 0.2
  * the shortest waves grow until the solution falls apart. With 0.06 that happened with NACA 0012 at 20 degrees.
  */
 export const WIND = 0.04;
 /** Steps in one picture: at the beginning, and the least with which it is still worth watching. */
-const [FIRST_STEPS, LEAST_STEPS] = [16, 8];
+const [FIRST_STEPS, LEAST_STEPS] = [32, 16];
+/** All grids meet after this many steps, so only their multiples can be made. */
+const MEETING = RATIO ** 2;
 /** Chords of air in a second. A fast card could do ten times more, and nobody would see anything. */
 const PACE = 3.5;
 /** While the wind grows or the airfoil turns, both change after this many steps at most. */
@@ -43,6 +60,12 @@ const TOO_SLOW = 28;
 const TURNING = 0.15;
 /** Lines of smoke and pieces in each of them. */
 const SMOKE = { lanes: 44, perLane: 1100 };
+
+/** The flow of the fine grid and of the picture around it. */
+interface Textures {
+  near: GPUTexture;
+  large: GPUTexture;
+}
 
 export interface Colors {
   low: string;
@@ -63,13 +86,45 @@ export const hasTunnel = (): boolean => 'gpu' in navigator;
 /** Outline of the airfoil in the grid, nose up for a positive angle. */
 export function placed(outline: readonly Point[], alpha: number, chord: number): Point[] {
   const [cos, sin] = [Math.cos(alpha), Math.sin(alpha)];
-  const x0 = (TUNNEL.nose + PIVOT) * chord;
+  const x0 = (TUNNEL.nose + PIVOT) * chord - 0.5;
   const y0 = (TUNNEL.height * chord - 1) / 2;
   return outline.map(([x, z]) => {
     const along = (x - PIVOT) * chord;
     const up = z * chord;
     return [x0 + along * cos + up * sin, y0 - along * sin + up * cos];
   });
+}
+
+/** Walls of the airfoil in the fine grid. */
+export function wallsNear(outline: readonly Point[], alpha: number, chord: number): Walls {
+  const [width, height] = [NEAR.length * chord, NEAR.height * chord];
+  const inside = placed(outline, alpha, chord).map(([x, y]): Point => [x - NEAR.x * chord, y - NEAR.y * chord]);
+  // The outer cells pass the flow to the other grid.
+  const reserve = RATIO * (SHARED + TAKEN) + 2;
+  const isIn = ([x, y]: Point) => x > reserve && y > reserve && x < width - reserve && y < height - reserve;
+  if (!inside.every(isIn)) throw new Error('This airfoil does not fit into the tunnel at this angle');
+  return wallsOf(inside, width, height);
+}
+
+/** The fine grid and those around it. */
+export function setupOf(chord: number, reynolds: number): { setup: TunnelSetup; around: Around } {
+  const gridOf = (size: { length: number; height: number }, cells: number, viscosity: number) => ({
+    width: size.length * cells,
+    height: size.height * cells,
+    viscosity,
+    inflow: new Float32Array(size.height * cells),
+    sides: 'sliding' as const,
+    openEnd: 'inlet' as const,
+    calming: 0,
+    warmup: cells / WIND,
+  });
+  const [middle, large] = [chord / RATIO, chord / RATIO ** 2];
+  const setup = gridOf(NEAR, chord, (WIND * chord) / reynolds);
+  const picture = gridOf(TUNNEL, middle, coarseViscosity(setup.viscosity, PICTURE_VISCOSITY));
+  const whole = { ...gridOf(WHOLE, large, coarseViscosity(picture.viscosity)), calming: WHOLE.calming * large };
+  whole.inflow.fill(WIND);
+  const far = { setup: whole, place: { x: WHOLE.before * large, y: ((WHOLE.height - TUNNEL.height) / 2) * large } };
+  return { setup, around: { setup: picture, place: { x: NEAR.x * middle, y: NEAR.y * middle }, around: far } };
 }
 
 /** Color from a style as four numbers from 0 to 1. */
@@ -105,8 +160,10 @@ export class TunnelView {
   private reynolds = 5000;
   private chosen: number | null = null;
   /** Cells along the chord now. */
-  chord: number = USUAL_GRID;
-  private run: { tunnel: GpuTunnel; chord: number; steps: number; textures: GPUTexture; smoke: GPUBuffer; groups: ReturnType<typeof groupsOf> } | null = null;
+  chord: number = USUAL_GRIDS[0];
+  /** The finest grid the card can keep up with, as far as is known. */
+  private most: number = USUAL_GRIDS[1];
+  private run: { tunnel: GpuTunnel; chord: number; steps: number; textures: Textures; smoke: GPUBuffer; groups: ReturnType<typeof groupsOf> } | null = null;
   private perPicture = FIRST_STEPS;
   private slowPictures = 0;
   private trial = { pictures: 0, tiled: Infinity, plain: Infinity };
@@ -158,7 +215,7 @@ export class TunnelView {
     this.outline = outline;
     this.alpha = this.wanted = alpha;
     this.reynolds = reynolds;
-    if (chosen !== this.chosen) this.chord = chosen ?? USUAL_GRID;
+    this.chord = chosen ?? Math.min(usualGrid(reynolds), this.most);
     this.chosen = chosen;
     this.build();
     this.go();
@@ -174,7 +231,8 @@ export class TunnelView {
     cancelAnimationFrame(this.request);
     this.request = 0;
     this.run?.tunnel.destroy();
-    this.run?.textures.destroy();
+    this.run?.textures.near.destroy();
+    this.run?.textures.large.destroy();
     this.run?.smoke.destroy();
     this.run = null;
   }
@@ -187,18 +245,12 @@ export class TunnelView {
   private build(): void {
     this.stop();
     const { chord, device } = this;
-    const [width, height] = [TUNNEL.length * chord, TUNNEL.height * chord];
-    const walls = wallsOf(placed(this.outline, this.alpha, chord), width, height);
-    const viscosity = (WIND * chord) / this.reynolds;
-    const ends = { sides: 'sliding', openEnd: 'inlet', warmup: chord / WIND } as const;
-    const setup = { ...ends, width, height, viscosity, inflow: new Float32Array(height), calming: 0 };
-    const large = chord / RATIO;
-    const inflow = new Float32Array(WHOLE.height * large).fill(WIND);
-    const whole = { ...ends, width: WHOLE.length * large, height: inflow.length, viscosity: coarseViscosity(viscosity), inflow, calming: WHOLE.calming * large, warmup: large / WIND };
-    const place = { x: WHOLE.before * large, y: ((WHOLE.height - TUNNEL.height) / 2) * large };
-    const tunnel = new GpuTunnel(device, setup, walls, { setup: whole, place });
+    const { setup, around } = setupOf(chord, this.reynolds);
+    const tunnel = new GpuTunnel(device, setup, wallsNear(this.outline, this.alpha, chord), around);
     const { STORAGE_BINDING, TEXTURE_BINDING } = GPUTextureUsage;
-    const textures = device.createTexture({ size: [width, height], format: 'rgba16float', usage: STORAGE_BINDING | TEXTURE_BINDING });
+    const textureOf = ({ width, height }: TunnelSetup) =>
+      device.createTexture({ size: [width, height], format: 'rgba16float', usage: STORAGE_BINDING | TEXTURE_BINDING });
+    const textures = { near: textureOf(setup), large: textureOf(around.setup) };
 
     // All pieces wait at the beginning. Each one starts in its own time, so the lines are even.
     const life = this.life();
@@ -225,10 +277,9 @@ export class TunnelView {
   private putWalls(rate: number): void {
     if (!this.run) return;
     const { tunnel, chord } = this.run;
-    const { width, height } = tunnel.setup;
-    const pivot = { x: (TUNNEL.nose + PIVOT) * chord, y: (height - 1) / 2 };
+    const pivot = { x: (TUNNEL.nose + PIVOT - NEAR.x) * chord - 0.5, y: ((TUNNEL.height / 2) - NEAR.y) * chord - 0.5 };
     // Nose up is clockwise here: the air flies to the right.
-    tunnel.setWalls(wallsOf(placed(this.outline, this.alpha, chord), width, height), { ...pivot, rate: -rate });
+    tunnel.setWalls(wallsNear(this.outline, this.alpha, chord), { ...pivot, rate: -rate });
     // Called from here, so that the drawn airfoil can never stay behind the one in the air.
     this.onTurn(this.alpha);
   }
@@ -257,7 +308,7 @@ export class TunnelView {
     if (!run || this.waiting >= (isAlone ? 1 : 2)) return;
     const most = (PACE * Math.min(now - this.drawnAt, 50) * run.chord) / WIND / 1000;
     this.drawnAt = now;
-    const steps = this.isPaused ? 0 : TOGETHER * Math.max(LEAST_STEPS / TOGETHER, Math.round(Math.min(this.perPicture, most) / TOGETHER));
+    const steps = this.isPaused ? 0 : MEETING * Math.max(LEAST_STEPS / MEETING, Math.round(Math.min(this.perPicture, most) / MEETING));
     this.resize();
     const isNew = this.sendLook(steps);
     if (steps === 0 && !isNew) return;
@@ -309,7 +360,7 @@ export class TunnelView {
     }
     // How much more the card could do cannot be computed from its time, because it speeds up with more work: an M5
     // needs 11 ms for 32 steps and only 15 ms for 128. So the steps are added until the time runs out.
-    const isAtMost = steps < this.perPicture - TOGETHER; // the pace stops them, not the card
+    const isAtMost = steps < this.perPicture - MEETING; // the pace stops them, not the card
     const most = Math.min(MOST_TIME, MOST_REFRESHES * this.refresh);
     if (took > most) this.perPicture *= Math.max(0.8, 1 - (took / most - 1) / 4);
     else if (!isAtMost) this.perPicture *= 1.03;
@@ -317,7 +368,7 @@ export class TunnelView {
     this.slowPictures = took > TOO_SLOW && steps === LEAST_STEPS ? this.slowPictures + 1 : 0;
     const coarser = GRIDS.findLast((grid) => grid < this.chord);
     if (this.slowPictures > 40 && this.chosen === null && coarser) {
-      this.chord = coarser;
+      this.chord = this.most = coarser;
       this.slowPictures = 0;
       this.build();
       this.go(); // building stops the last tunnel and its pictures with it
@@ -336,9 +387,14 @@ export class TunnelView {
   private sendLook(steps: number): boolean {
     const { colors, run, canvas } = this;
     if (!colors || !run) return false;
-    const { width, height } = run.tunnel.setup;
+    const inCells = (...chords: number[]) => chords.map((length) => length * run.chord);
     const dot = Math.max(1.4, canvas.width / 900);
-    const numbers = [width, height, canvas.width, canvas.height, WIND, run.chord, WHATS.indexOf(this.what), steps, this.life(), SMOKE.lanes, dot, 0];
+    const numbers = [
+      ...inCells(TUNNEL.length, TUNNEL.height), canvas.width, canvas.height,
+      WIND, run.chord, WHATS.indexOf(this.what), steps,
+      this.life(), SMOKE.lanes, dot, 0,
+      ...inCells(NEAR.x, NEAR.y, NEAR.length, NEAR.height),
+    ];
     const low = this.what === 'speed' ? colors.middle : colors.low;
     // One color for speed, two for things that have a zero in the middle.
     const high = this.what === 'speed' ? colors.low : colors.high;
@@ -350,14 +406,15 @@ export class TunnelView {
     return isNew;
   }
 
-  private draw(encoder: GPUCommandEncoder, { tunnel, groups, smoke }: NonNullable<TunnelView['run']>, steps: number): void {
+  private draw(encoder: GPUCommandEncoder, { tunnel, textures, groups, smoke }: NonNullable<TunnelView['run']>, steps: number): void {
     const { gather, blow, paint, puff } = this.pipelines;
-    const { width, height } = tunnel.setup;
     const gathering = encoder.beginComputePass();
     gathering.setPipeline(gather);
     gathering.setBindGroup(0, groups.look);
-    gathering.setBindGroup(1, groups.air[tunnel.current]);
-    gathering.dispatchWorkgroups(Math.ceil(width / 8), Math.ceil(height / 8));
+    for (const [grid, texture, air] of [[tunnel, textures.near, groups.near], [tunnel.outer!, textures.large, groups.large]] as const) {
+      gathering.setBindGroup(1, air[grid.current]);
+      gathering.dispatchWorkgroups(Math.ceil(texture.width / 8), Math.ceil(texture.height / 8));
+    }
     gathering.end();
     if (steps > 0) {
       const blowing = encoder.beginComputePass();
@@ -397,10 +454,11 @@ function pipelinesOf(device: GPUDevice, format: GPUTextureFormat) {
     { visibility: COMPUTE, storageTexture: { format: 'rgba16float', access: 'write-only' } },
   );
   const nothing = layout();
-  const flow = layout({ visibility: COMPUTE | FRAGMENT, texture: {} }, { visibility: COMPUTE | FRAGMENT, sampler: {} });
+  const both = COMPUTE | FRAGMENT;
+  const flow = layout({ visibility: both, texture: {} }, { visibility: both, texture: {} }, { visibility: both, sampler: {} });
   const smoke = layout({ visibility: COMPUTE, buffer: { type: 'storage' } });
   const pieces = device.createBindGroupLayout({ entries: [{ binding: 1, visibility: VERTEX, buffer: { type: 'read-only-storage' } }] });
-  const module = device.createShaderModule({ code: pictureCode });
+  const module = device.createShaderModule({ code: `const RATIO = ${RATIO}.0;\n${pictureCode}` });
   const pipeline = (...bindGroupLayouts: GPUBindGroupLayout[]) => device.createPipelineLayout({ bindGroupLayouts });
   const blend = { srcFactor: 'one', dstFactor: 'one-minus-src-alpha' } as const;
   return {
@@ -424,17 +482,18 @@ function pipelinesOf(device: GPUDevice, format: GPUTextureFormat) {
 function groupsOf(
   device: GPUDevice,
   { layouts }: ReturnType<typeof pipelinesOf>,
-  { look, tunnel, textures, smoke, sampler }: { look: GPUBuffer; tunnel: GpuTunnel; textures: GPUTexture; smoke: GPUBuffer; sampler: GPUSampler },
+  { look, tunnel, textures, smoke, sampler }: { look: GPUBuffer; tunnel: GpuTunnel; textures: Textures; smoke: GPUBuffer; sampler: GPUSampler },
 ) {
-  const view = textures.createView();
+  const [near, large] = [textures.near.createView(), textures.large.createView()];
   const group = (layout: GPUBindGroupLayout, ...resources: GPUBindingResource[]) =>
     device.createBindGroup({ layout, entries: resources.map((resource, binding) => ({ binding, resource })) });
-  const airOf = (buffer: GPUBuffer) => group(layouts.air, { buffer }, { buffer: tunnel.cells }, view);
+  const airOf = ({ air, cells }: GpuTunnel, view: GPUTextureView) => air.map((buffer) => group(layouts.air, { buffer }, { buffer: cells }, view));
   return {
     look: group(layouts.look, { buffer: look }),
-    air: [airOf(tunnel.air[0]), airOf(tunnel.air[1])] as const,
+    near: airOf(tunnel, near),
+    large: airOf(tunnel.outer!, large),
     nothing: group(layouts.nothing),
-    flow: group(layouts.flow, view, sampler),
+    flow: group(layouts.flow, large, near, sampler),
     smoke: group(layouts.smoke, { buffer: smoke }),
     pieces: device.createBindGroup({ layout: layouts.pieces, entries: [{ binding: 1, resource: { buffer: smoke } }] }),
   };

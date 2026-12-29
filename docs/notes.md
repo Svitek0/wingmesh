@@ -1311,3 +1311,53 @@ Od mřížky 288 se tedy proud v průměru zase přilepí a tlak se vrátí. Př
 **Oranžová linka nad profilem je chyba výpočtu.** U náběžky má vrstva při Re 100 000 na mřížce 192 jen jednu až dvě buňky. Rychlost na jejím okraji přestřelí asi o 5 % a zavlní se, a vlnka má opačnou rotaci. Jiné tlumení (`odd` 1,2 až 1,99, `bulk` 1,9) ji neodstraní, jemnější buňky ji zúží. Proud pak vypadá odolnější, než je, a odlepí se pozdě.
 
 Stránka s pokusem přímo na NACA 4412 (Genç a kol., EPJ Web of Conferences 114, 02029, 2016) automatické čtení odmítla, čísla z ní tu nejsou.
+
+## Třetí mřížka těsně kolem profilu (2026-12-29)
+
+Martin: „jo to bude nejlepší, zkus to nějak udělat.“ Obraz na mřížce 192 lhal, protože vrstva u povrchu měla málo buněk. Zjemnit celý obrázek je drahé: dvakrát menší buňky znamenají osmkrát víc práce. Jemné ale musí být jen to, co je u povrchu.
+
+**Princip.** Tři mřížky v sobě, každá se čtyřikrát většími buňkami než ta uvnitř:
+
+| | velikost v hloubkách | buněk na hloubku při volbě 384 | k čemu |
+| --- | --- | --- | --- |
+| jemná | 1,75 × 0,875 | 384 | povrch a síly |
+| obrázek | 5 × 2,5 | 96 | víry za profilem |
+| celý tunel | 12 × 10 | 24 | aby stěny byly daleko |
+
+Zatímco obrázek udělá jeden krok, jemná udělá čtyři. Pak si vymění hustotu, rychlost a přepočtené tření, úplně stejně jako předtím obrázek s celým tunelem (Filippova a Hänel 1998, Lagrava a kol. 2012, rovnice výš). V kódu se proto jen dovolilo, aby mřížka kolem měla další kolem sebe. Všechny se potkají po 16 jemných krocích. Číslo v nabídce teď říká, kolik buněk je u profilu.
+
+**Kontroly.**
+
+- Vír proletí třemi mřížkami se stejnou tolerancí jako dvěma (`nested.test.ts`).
+- Grafická karta a TypeScript ze stejného stavu po 1600 krocích: rozdíl 1,4 · 10⁻⁵ největší hodnoty.
+- Větší okénko (2,5 × 1,5) nic nemění: 20°, Re 5 000 dá cl 1,06 místo 1,08, kolísání je ± 0,03.
+- Nejmenší vazkost v obrázku (0,0001, jinak se nejkratší vlny zesilují) taky ne: od 0,00001 do 0,0004 je cl 0,70 až 0,73.
+- 20° a Re 100 000 drží 150 hloubek. Do okénka se vejde i 30% tlustý profil na všech úhlech.
+
+**NACA 4412, 4°.** Dlouhé průměry od 10. hloubky, odlepení a přilepení z kratšího běhu:
+
+| Re | mřížka | cl | cd | odlepí se | přilepí se |
+| --- | --- | --- | --- | --- | --- |
+| 50 000 | 192 | 0,59 | 0,053 | 0,68 | ne |
+| 50 000 | 256 | 0,83 | 0,072 | 0,56 | ne |
+| 50 000 | 384 | 0,84 | 0,054 | 0,50 | 0,94 |
+| 50 000 | 512 | jen krátce, 0,76 jako 384 ve stejné době | 0,051 | 0,48 | 0,92 |
+| 50 000 | řešič profilů | 0,69 | 0,044 | 0,35 | u konce |
+| 100 000 | 384 | 0,85 | 0,037 | 0,56 | 0,90 |
+| 100 000 | 512 | 0,82 | 0,031 | 0,54 | 0,80 |
+| 100 000 | řešič profilů | 0,89 | 0,019 | 0,38 | 0,69 |
+
+(Řádek 192 je krátký běh od 9. do 18. hloubky.) Od 384 se výsledek skoro nemění, takže zbylý rozdíl není mřížkou. Bublina je delší než v řešiči profilů a odpor vyšší, při Re 50 000 o čtvrtinu, při 100 000 o 90 % (384) a 60 % (512): skutečná vrstva se po odlepení rozpadne do turbulence a tahle ve 2D nemůže. Aplikace to od Re 50 000 píše.
+
+**Proti článkům.** NACA 65(1)-412, Re 20 000, 8°: cd 0,068 místo dřívějších 0,103, v přesném výpočtu 0,056. cl 0,93, v přesném 1,03. 0° a 4° beze změny. NACA 0012, Re 5 000, 8°: 0,40 / 0,115 (článek 0,40 / 0,11). NACA 0012, Re 5 000, 20°: 1,08 / 0,51 přes 360 hloubek, článek 0,92 / 0,45. Minulých 0,98 bylo z 90 hloubek a úseky po 30 kolísají mezi 0,87 a 1,26, takže to bylo z části štěstí. Stall při Re 100 000 zůstává: 1,42 / 0,56, asi dvojnásobek skutečnosti.
+
+**Rychlost** na M5, hloubky za sekundu v aplikaci: 192 a 256 plné tempo 3,5, 384 1,0, 512 0,44, 768 0,12. Dřívějších 192 běželo 1,3. Dvě třetiny času bere jemná mřížka sama.
+
+**Co se změnilo v aplikaci.**
+
+- Mřížky jsou 192, 256, 384, 512 a 768. Dokud si člověk nevybere, volí se samy: 256 do Re 20 000, jinak 384.
+- Hranice pro varování o hrubé mřížce je 6 buněk ve vrstvě místo 6,2. Těch 6,2 vzniklo ze srovnání odporu s řešičem profilů při Re 100 000, jenže ten rozdíl nedělá mřížka, 512 ho má taky. Proti jemnější mřížce je při 6,1 buňky vztlak o 4 % a odpor o 20 % vedle.
+- Průměr se bere až od 12. hloubky místo od 6. U 4412 byl vztlak po šesti 0,45, po deseti 0,68 a od dvanácti 0,85. Do té doby je u čísla „settling“.
+
+Při rozfoukávání je na okamžik vidět slabý obrys okénka. Rozdíl rychlostí je tam 0,01 % větru a v ustáleném větru zmizí.
+

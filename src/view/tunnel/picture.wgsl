@@ -1,11 +1,14 @@
 // Turns the air into something to look at: colors of the flow and lines of smoke.
+//
+// Two grids are in the picture: a large one and a fine one right around the airfoil, with cells RATIO times smaller.
+// Places are in the fine cells everywhere, as if they were in the whole picture. RATIO comes from tunnelView.ts.
 
 struct Look {
   low: vec4f,
   middle: vec4f,
   high: vec4f,
   smoke: vec4f,
-  /// Size of the tunnel in cells and of the canvas in pixels.
+  /// Size of the picture in fine cells and of the canvas in pixels.
   size: vec2f,
   pixels: vec2f,
   /// Speed of the wind in cells per step, chord in cells.
@@ -20,6 +23,9 @@ struct Look {
   lanes: f32,
   /// Size of a piece of smoke in pixels.
   dot: f32,
+  /// Where the fine grid begins and how large it is.
+  corner: vec2f,
+  near: vec2f,
 }
 
 @group(0) @binding(0) var<uniform> look: Look;
@@ -32,7 +38,7 @@ struct Look {
 
 @compute @workgroup_size(8, 8)
 fn gather(@builtin(global_invocation_id) id: vec3u) {
-  let size = vec2u(look.size);
+  let size = textureDimensions(gathered);
   if (any(id.xy >= size)) {
     return;
   }
@@ -52,11 +58,42 @@ fn gather(@builtin(global_invocation_id) id: vec3u) {
 }
 
 @group(2) @binding(0) var flow: texture_2d<f32>;
-@group(2) @binding(1) var smooth_: sampler;
+@group(2) @binding(1) var nearFlow: texture_2d<f32>;
+@group(2) @binding(2) var smooth_: sampler;
 
-/// Velocity, pressure and solid at a place in cells.
+/// Velocity, pressure and solid in one of the grids, at a place in its own cells.
+fn flowIn(grid: texture_2d<f32>, place: vec2f) -> vec4f {
+  return textureSampleLevel(grid, smooth_, (place + 0.5) / vec2f(textureDimensions(grid)), 0.0);
+}
+
+fn inLarge(place: vec2f) -> vec2f {
+  return (place + 0.5) / RATIO - 0.5;
+}
+
+/// How much the fine grid counts here. At its edge both are mixed, so that no line is seen there.
+/// Four large cells deep the large grid has a hole.
+fn nearness(place: vec2f) -> f32 {
+  let deep = min(place - look.corner, look.corner + look.near - 1.0 - place) / RATIO;
+  return smoothstep(1.0, 3.0, min(deep.x, deep.y));
+}
+
 fn flowAt(place: vec2f) -> vec4f {
-  return textureSampleLevel(flow, smooth_, (place + 0.5) / look.size, 0.0);
+  let part = nearness(place);
+  if (part == 0.0) {
+    return flowIn(flow, inLarge(place));
+  }
+  let near = flowIn(nearFlow, place - look.corner);
+  if (part == 1.0) {
+    return near;
+  }
+  return mix(flowIn(flow, inLarge(place)), near, part);
+}
+
+/// How far the air turns while the wind passes one chord. `chord` is in the cells of the grid.
+fn swirlIn(grid: texture_2d<f32>, place: vec2f, chord: f32) -> f32 {
+  let across = flowIn(grid, place + vec2f(1, 0)).y - flowIn(grid, place - vec2f(1, 0)).y;
+  let up = flowIn(grid, place + vec2f(0, 1)).x - flowIn(grid, place - vec2f(0, 1)).x;
+  return 0.5 * (across - up) * chord;
 }
 
 struct Corner {
@@ -76,9 +113,14 @@ fn paint(at: Corner) -> @location(0) vec4f {
   let here = flowAt(at.place);
   var amount = 0.0;
   if (look.what == 0) {
-    let across = flowAt(at.place + vec2f(1, 0)).y - flowAt(at.place - vec2f(1, 0)).y;
-    let up = flowAt(at.place + vec2f(0, 1)).x - flowAt(at.place - vec2f(0, 1)).x;
-    let swirl = 0.5 * (across - up) * look.chord; // turns while the wind passes one chord
+    let part = nearness(at.place);
+    var swirl = 0.0;
+    if (part < 1.0) {
+      swirl = (1.0 - part) * swirlIn(flow, inLarge(at.place), look.chord / RATIO);
+    }
+    if (part > 0.0) {
+      swirl += part * swirlIn(nearFlow, at.place - look.corner, look.chord);
+    }
     amount = swirl / (abs(swirl) + 12.0) * 1.25;
   } else if (look.what == 1) {
     amount = length(here.xy) / 1.8;

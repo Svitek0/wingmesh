@@ -1,5 +1,5 @@
 import { balanced, ratesFor } from './lattice.ts';
-import { type Flow, friction, Tunnel, type TunnelSetup, type Turning } from './tunnel.ts';
+import { type Flow, friction, Tunnel, type TunnelSetup } from './tunnel.ts';
 import { noWalls, SOLID, type Walls } from './walls.ts';
 
 /**
@@ -14,6 +14,9 @@ import { noWalls, SOLID, type Walls } from './walls.ts';
  * Every fine step spoils one more row of cells at the edge, because what flies in from outside is missing there. After
  * RATIO steps the spoiled rows are written again from the coarse grid, which has got to the same time in one step.
  * Nothing has to be guessed between two times.
+ *
+ * The coarse grid can have another one around it in the same way. Then the first one is a small window right at the
+ * airfoil, where the slowed down air is thinner than anything else in the tunnel.
  *
  * Filippova and Hänel, Journal of Computational Physics 147 (1998). Lagrava et al., Journal of Computational
  * Physics 231 (2012).
@@ -42,7 +45,7 @@ export interface Place {
 const LEAST_VISCOSITY = 0.0005;
 
 /** The same air in coarse cells: they are longer, and so are their steps. */
-export const coarseViscosity = (fine: number): number => Math.max(fine / RATIO, LEAST_VISCOSITY);
+export const coarseViscosity = (fine: number, least = LEAST_VISCOSITY): number => Math.max(fine / RATIO, least);
 
 /**
  * How many times stronger the friction kept in a fine cell is than in a coarse one, for the same flow.
@@ -74,11 +77,13 @@ const WEIGHTS = Array.from({ length: RATIO }, (_, i) => {
 /** For an average of the fine cells in a coarse one. */
 const EVEN = Array.from({ length: RATIO ** 2 }, () => 1 / RATIO ** 2);
 
-/** What is around the fine grid. */
+/** What is around a fine grid. */
 export interface Around {
   /** The coarse grid in its own cells and steps. */
   setup: TunnelSetup;
   place: Place;
+  /** And what is around that one. */
+  around?: Around;
 }
 
 /** The coarse grid with a hole for the fine one. */
@@ -92,71 +97,69 @@ export function wallsAround(coarse: { width: number; height: number }, fine: { w
   return walls;
 }
 
-/** The same as the graphics card does with two grids, for the tests. */
+/** The same as the graphics card does with grids inside each other, for the tests. */
 export class NestedTunnel {
-  readonly fine: Tunnel;
-  readonly coarse: Tunnel;
+  readonly grid: Tunnel;
+  /** The coarse grid, which may have another one around it. */
+  readonly around: NestedTunnel | null;
   private readonly place: Place;
   private readonly ratio: number;
+  /** Steps since the two grids met. */
+  private since = 0;
 
-  /** The viscosity is the one in the fine cells. */
-  constructor(fine: { width: number; height: number }, around: Omit<TunnelSetup, 'viscosity'>, place: Place, viscosity: number, walls: Walls) {
-    if (fine.width % RATIO || fine.height % RATIO) throw new Error('The fine grid has to end where a coarse cell ends');
-    this.place = place;
-    this.ratio = frictionRatio(viscosity, coarseViscosity(viscosity));
-    // What the ends of the fine grid do is overwritten, so any will do.
-    const ends = { sides: 'sliding', openEnd: 'inlet', calming: 0, warmup: around.warmup * RATIO, inflow: new Float32Array(fine.height) } as const;
-    this.fine = new Tunnel({ ...ends, ...fine, viscosity }, walls);
-    this.coarse = new Tunnel({ ...around, viscosity: coarseViscosity(viscosity) }, wallsAround(around, fine, place));
+  constructor(setup: TunnelSetup, walls: Walls, around?: Around) {
+    if (around && (setup.width % RATIO || setup.height % RATIO)) throw new Error('The fine grid has to end where a coarse cell ends');
+    this.grid = new Tunnel(setup, walls);
+    this.around = around ? new NestedTunnel(around.setup, wallsAround(around.setup, setup, around.place), around.around) : null;
+    this.place = around?.place ?? { x: 0, y: 0 };
+    this.ratio = around ? frictionRatio(setup.viscosity, around.setup.viscosity) : 1;
   }
 
-  set turning(turning: Turning) {
-    this.fine.turning = turning;
-  }
-
-  /** Coarse steps. */
+  /** Steps of this grid. The ones around go along. */
   step(times: number): void {
     for (let n = 0; n < times; n++) {
-      this.fine.step(RATIO);
-      this.coarse.step();
-      this.fillEdge();
-      this.takeInside();
+      this.grid.step();
+      if (!this.around || ++this.since < RATIO) continue;
+      this.since = 0;
+      this.around.step(1);
+      this.fillEdge(this.around.grid);
+      this.takeInside(this.around.grid);
     }
   }
 
   /** The spoiled rows of the fine grid, from the coarse one. There are RATIO of them, just one row of coarse cells. */
-  fillEdge(): void {
-    const [across, up] = [this.fine.setup.width / RATIO, this.fine.setup.height / RATIO];
+  private fillEdge(coarse: Tunnel): void {
+    const [across, up] = [this.grid.setup.width / RATIO, this.grid.setup.height / RATIO];
     for (let y = 0; y < up; y++) {
       const isRow = y === 0 || y === up - 1;
-      for (let x = 0; x < across; x += isRow ? 1 : across - 1) this.fillCell(x, y);
+      for (let x = 0; x < across; x += isRow ? 1 : across - 1) this.fillCell(coarse, x, y);
     }
   }
 
   /** Fine cells inside one coarse cell, from it and 24 around. First along the rows, then across them. */
-  private fillCell(x: number, y: number): void {
+  private fillCell(coarse: Tunnel, x: number, y: number): void {
     const rows = Array.from({ length: 5 }, (_, b) => {
-      const cells = Array.from({ length: 5 }, (_, a) => this.coarse.at(this.place.x + x - 2 + a, this.place.y + y - 2 + b));
+      const cells = Array.from({ length: 5 }, (_, a) => coarse.at(this.place.x + x - 2 + a, this.place.y + y - 2 + b));
       return WEIGHTS.map((weights) => mixed(cells, weights, true));
     });
     WEIGHTS.forEach((weights, j) =>
       WEIGHTS.forEach((_, i) => {
         const flow = mixed(rows.map((row) => row[i]), weights, false);
-        this.write(this.fine, RATIO * x + i, RATIO * y + j, flow, this.ratio);
+        this.write(this.grid, RATIO * x + i, RATIO * y + j, flow, this.ratio);
       }),
     );
   }
 
   /** The coarse cells inside the fine grid, each one the average of the fine cells in it. */
-  takeInside(): void {
-    const { width, height } = this.fine.setup;
+  private takeInside(coarse: Tunnel): void {
+    const { width, height } = this.grid.setup;
     const [across, up] = [width / RATIO, height / RATIO];
     for (let y = SHARED; y < up - SHARED; y++) {
       const isRow = Math.min(y, up - 1 - y) < SHARED + TAKEN;
       for (let x = SHARED; x < across - SHARED; x++) {
         if (!isRow && x === SHARED + TAKEN) x = across - SHARED - TAKEN;
-        const cells = Array.from({ length: RATIO ** 2 }, (_, n) => this.fine.at(RATIO * x + (n % RATIO), RATIO * y + Math.floor(n / RATIO)));
-        this.write(this.coarse, this.place.x + x, this.place.y + y, mixed(cells, EVEN, true), 1 / this.ratio);
+        const cells = Array.from({ length: RATIO ** 2 }, (_, n) => this.grid.at(RATIO * x + (n % RATIO), RATIO * y + Math.floor(n / RATIO)));
+        this.write(coarse, this.place.x + x, this.place.y + y, mixed(cells, EVEN, true), 1 / this.ratio);
       }
     }
   }
