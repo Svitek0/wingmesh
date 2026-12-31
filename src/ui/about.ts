@@ -17,6 +17,7 @@ export function createAbout(): HTMLElement {
     { className: 'about' },
     link('Source code', SOURCE),
     link('Report a problem', `${SOURCE}/issues`),
+    link('Privacy', `${SOURCE}#privacy`),
     link('Buy me a coffee', SUPPORT),
     // The address itself, so that it can be copied where no mail program opens.
     el('a', { href: `mailto:${EMAIL}` }, EMAIL),

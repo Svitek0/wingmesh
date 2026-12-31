@@ -39,6 +39,8 @@ const SLIDE = 900;
 
 export interface Tour {
   element: HTMLElement;
+  /** True while the airplane on the screen is an example, until the last page. */
+  readonly isTeaching: boolean;
   /** For somebody who is here for the first time. */
   offer(): void;
   start(): void;
@@ -110,6 +112,9 @@ export function createTour(
 
   return {
     element,
+    get isTeaching() {
+      return step !== null && step !== 'offer' && step !== 'end';
+    },
     offer: () => show('offer'),
     start,
     tell: (event) => step && show(after(step, event)),

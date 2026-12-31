@@ -11,6 +11,7 @@ import { button, el } from './dom.ts';
 import { signed, SWEEP_CHARTS, sweepChart } from './graphs.ts';
 import { lineChart } from './lineChart.ts';
 import { threeViews } from './threeViews.ts';
+import { count } from './visits.ts';
 
 export interface SheetScreen {
   element: HTMLElement;
@@ -23,7 +24,10 @@ export function createSheetScreen(onEdit: () => void): SheetScreen {
   const print = button('Print or save as PDF', () => window.print());
   print.className = 'main';
   const thanks = createThanks();
-  window.addEventListener('afterprint', () => (thanks.hidden = false));
+  window.addEventListener('afterprint', () => {
+    thanks.hidden = false;
+    if (!element.hidden) count('export');
+  });
   const page = el('article', { className: 'paper sheet' });
   const element = el(
     'section',

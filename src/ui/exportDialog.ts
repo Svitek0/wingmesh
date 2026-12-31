@@ -8,6 +8,7 @@ import { SolidsView } from '../view/solidsView.ts';
 import { createThanks } from './about.ts';
 import { button, el } from './dom.ts';
 import { download } from './files.ts';
+import { count } from './visits.ts';
 
 /** What was chosen last time, until the page is closed. */
 let chosen: SolidOptions = {
@@ -72,6 +73,7 @@ export function openExport(design: Design, onSheet: () => void): void {
   const save: typeof download = (...file) => {
     download(...file);
     thanks.hidden = false;
+    count('export');
   };
   const step = button('Save STEP for CAD', () => save(design, 'surfaces.step', stepFile(design.name, bodies, new Date()), 'model/step'));
   step.className = 'main';

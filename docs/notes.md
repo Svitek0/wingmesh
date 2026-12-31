@@ -1408,3 +1408,14 @@ Hranice pro varování je proto 8 buněk místo 6 a při Re 100 000 se sama vol�
 **Martinův případ**, NACA 4412, 4°, stejně dlouhý průměr: Re 50 000 na 384 0,833 / 0,049 a na 512 0,847 / 0,047, přilepí se v 0,91 na obou. Na mřížce tedy nezáleží. Re 100 000 na 512: 0,846 / 0,028, přilepí se v 0,82. Měření přímo pro NACA 4412 v těchto Re se přečíst nepodařilo (článek v Sadhana 49 i EPJ 114 automatické čtení odmítly), takže tu je oporou E387.
 
 **Varování o odporu** říkalo „asi dvakrát větší“, z toho ale velký kus dělala mřížka 384. Na dost jemné je odpor E387 proti měření o 0 až 30 % vyšší a u NACA 4412 proti řešiči profilů o 47 %. Teď tam je „až o polovinu“. Pro stall platí pořád dvojnásobek.
+
+## Počítání návštěv (2026-12-31)
+
+Martin chtěl vědět, jestli aplikaci někdo používá. Na výběr byl GoatCounter a Cloudflare Web Analytics. Oba jsou zdarma a bez cookies, ale Cloudflare neumí události (lety, exporty) a jeho skript se načítá z cizího serveru bez možnosti zamknout verzi. Vyhrál GoatCounter.
+
+Jeho skript na webu není. [Dokumentace](https://www.goatcounter.com/help/pixel) dovoluje poslat požadavek na `/count` vlastním kódem a slibuje, že se parametry nezmění, takže to dělá `src/ui/visits.ts` na pár řádcích. Žádný cizí kód tak nemá přístup k uloženým letadlům.
+
+- Počítá se otevření, první vlastní změna letadla, let, First flight, tunel a export, každé jednou do zavření stránky. Příklad z průvodce, šablona ani letadlo z odkazu se za změnu nepočítají.
+- Posílá se jen název události, u otevření ještě šířka obrazovky a web, odkud člověk přišel. Letadlo nikdy.
+- Jen na wingmesh.app. Vývoj na localhostu a cizí kopie do čísel nemluví.
+- Čísla jsou spodní odhad (blokátory reklam) a návštěva není člověk: stejný člověk se po 8 hodinách počítá znovu.

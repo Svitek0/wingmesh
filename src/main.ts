@@ -26,6 +26,7 @@ import { createTour } from './ui/tour.ts';
 import { createTunnelScreen } from './ui/tunnelScreen.ts';
 import { createTrialPanel } from './ui/trialPanel.ts';
 import { createValidationScreen } from './ui/validationScreen.ts';
+import { count, countVisit } from './ui/visits.ts';
 import { AirplaneView, HAS_HANDLES } from './view/airplaneView.ts';
 import { playbackOf, rateText } from './view/playback.ts';
 import { AnalysisClient } from './workers/analysisClient.ts';
@@ -53,9 +54,12 @@ function complain(text: string, error?: unknown): void {
   message.hidden = false;
 }
 
+/** The last airplane that came as a whole, from a file, a link or a template. */
+let loaded = store.design;
 function load(design: Design): void {
   trial.release();
   play(null);
+  loaded = design;
   store.commit(design);
   view.look('3d');
 }
@@ -141,11 +145,15 @@ const flightScreen = createFlightScreen(() => {
   tour.tell('landed');
 });
 const throwsScreen = createThrowsScreen(backTo(() => firstFlight));
-const fly = opener('Fly', '', () => flightScreen.fly(store.design));
+const fly = opener('Fly', '', () => {
+  flightScreen.fly(store.design);
+  count('fly');
+});
 fly.className = 'fly';
-const firstFlight = opener('First flight', 'Many throws with small errors in building and throwing', () =>
-  throwsScreen.open(store.design),
-);
+const firstFlight = opener('First flight', 'Many throws with small errors in building and throwing', () => {
+  throwsScreen.open(store.design);
+  count('first-flight');
+});
 
 const tour = createTour(store, { canDrag: HAS_HANDLES, load, fly: () => fly.click() });
 stage.append(tour.element);
@@ -168,12 +176,14 @@ const tunnelScreen = createTunnelScreen(library);
 const foilScreen = createFoilScreen(store, library, backTo(() => airfoils), (name, contour) => {
   foilScreen.element.inert = true;
   tunnelScreen.open({ name, contour }, wingReynolds, () => (foilScreen.element.inert = false));
+  count('tunnel');
 });
 const editAirfoil = (part: FoilPart | null) => cover(() => foilScreen.open(part, wingReynolds));
 const airfoils = button('Airfoils', () => editAirfoil(null), 'Your own airfoils, their shape, polars and the air around them');
 const tunnel = opener('Wind tunnel', 'Watch the air flow around the airfoil of the wing', () => {
   const { airfoil } = store.design.wing;
   tunnelScreen.open({ name: airfoilName(airfoil), contour: contourOf(airfoil) }, wingReynolds, backTo(() => tunnel));
+  count('tunnel');
 });
 const sheetScreen = createSheetScreen(backTo(() => exporting));
 const exporting = button(
@@ -326,6 +336,7 @@ store.subscribe((design) => {
   if (document.activeElement !== name) name.value = design.name;
   undo.disabled = !store.canUndo;
   redo.disabled = !store.canRedo;
+  if (store.canUndo && design !== loaded && !tour.isTeaching) count('edit');
 });
 
 document.addEventListener('keydown', (event) => {
@@ -340,3 +351,4 @@ document.addEventListener('keydown', (event) => {
 window.addEventListener('hashchange', () => void openLink());
 if (location.hash) void openLink();
 else if (!recalled) tour.offer();
+countVisit();

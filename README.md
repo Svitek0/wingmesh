@@ -31,7 +31,7 @@
 - **XFLR5:** opens airplanes from `.xfl` projects.
 - **Sharing:** the whole design fits in a link.
 
-There is no server and no account. Everything is calculated in your browser.
+There is no server and no account. Everything is calculated in your browser. The website only [counts visits](#privacy), without cookies.
 
 ## Run it
 
@@ -69,6 +69,14 @@ More in [docs/validation.md](docs/validation.md). The decisions, derivations and
 ## Problems and ideas
 
 Write them to [Issues](https://github.com/Svitek0/wingmesh/issues). A link to your design helps, you get it with **Copy link**.
+
+## Privacy
+
+Your airplanes stay in your browser. They leave it only when you share a link or a file.
+
+The website counts visits and whether somebody changed the airplane, flew it, opened First flight or the wind tunnel, or exported something. Each hit has only the name of the action. A visit also has the width of the screen and the website you came from. [GoatCounter](https://www.goatcounter.com) keeps the numbers, uses no cookies and [does not store your IP address](https://www.goatcounter.com/help/privacy). The code is in [src/ui/visits.ts](src/ui/visits.ts).
+
+An ad blocker may stop it, and the app works the same. A copy that you run yourself counts nothing.
 
 ## License
 
