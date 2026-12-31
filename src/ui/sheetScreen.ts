@@ -6,6 +6,7 @@ import type { Performance } from '../core/performance.ts';
 import { kgPerM2ToGPerDm2, kgToG, mToMm, radToDeg } from '../core/units.ts';
 import { graphsOf } from '../workers/graphs.ts';
 import type { GraphData } from '../workers/graphs.worker.ts';
+import { createThanks } from './about.ts';
 import { button, el } from './dom.ts';
 import { signed, SWEEP_CHARTS, sweepChart } from './graphs.ts';
 import { lineChart } from './lineChart.ts';
@@ -21,11 +22,13 @@ export function createSheetScreen(onEdit: () => void): SheetScreen {
   const back = button('Back to the editor', () => close());
   const print = button('Print or save as PDF', () => window.print());
   print.className = 'main';
+  const thanks = createThanks();
+  window.addEventListener('afterprint', () => (thanks.hidden = false));
   const page = el('article', { className: 'paper sheet' });
   const element = el(
     'section',
     { className: 'sheet-screen', hidden: true, ariaLabel: 'Design sheet' },
-    el('div', { className: 'sheet-bar' }, print, back),
+    el('div', { className: 'sheet-bar' }, print, back, thanks),
     page,
   );
   const titleOfPage = document.title;

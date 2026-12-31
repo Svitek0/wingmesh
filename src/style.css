@@ -307,6 +307,10 @@ button:disabled {
   justify-content: flex-end;
 }
 
+.export-row button {
+  white-space: nowrap;
+}
+
 /* Two halves of one switch. */
 .export-row > [role='group'] {
   flex-wrap: nowrap;
@@ -337,6 +341,21 @@ button:disabled {
   margin-top: 6px;
 }
 
+.thanks {
+  color: var(--quiet);
+  font-size: 13px;
+}
+
+.export .thanks {
+  margin-top: 14px;
+  text-align: right;
+}
+
+.sheet-bar .thanks {
+  align-self: center;
+  margin: 0;
+}
+
 .export-others {
   display: grid;
   gap: 10px;
@@ -360,6 +379,7 @@ button:disabled {
   position: sticky;
   left: 0;
   display: flex;
+  flex-wrap: wrap;
   gap: 8px;
   justify-content: center;
   padding: 12px;
@@ -476,7 +496,8 @@ button:disabled {
   font-size: 13px;
 }
 
-.about a {
+.about a,
+.thanks a {
   color: inherit;
 }
 

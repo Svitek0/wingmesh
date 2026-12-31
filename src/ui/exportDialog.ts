@@ -5,6 +5,7 @@ import { stepFile } from '../core/step.ts';
 import { stlFile } from '../core/stl.ts';
 import { mmToM, mToMm } from '../core/units.ts';
 import { SolidsView } from '../view/solidsView.ts';
+import { createThanks } from './about.ts';
 import { button, el } from './dom.ts';
 import { download } from './files.ts';
 
@@ -67,9 +68,14 @@ export function openExport(design: Design, onSheet: () => void): void {
     return el('label', { className: 'export-row', title }, label, el('span', {}, input, ' mm'));
   };
 
-  const step = button('Save STEP for CAD', () => download(design, 'surfaces.step', stepFile(design.name, bodies, new Date()), 'model/step'));
+  const thanks = createThanks();
+  const save: typeof download = (...file) => {
+    download(...file);
+    thanks.hidden = false;
+  };
+  const step = button('Save STEP for CAD', () => save(design, 'surfaces.step', stepFile(design.name, bodies, new Date()), 'model/step'));
   step.className = 'main';
-  const stl = button('Save STL for printing', () => download(design, 'surfaces.stl', stlFile(bodies), 'model/stl'));
+  const stl = button('Save STL for printing', () => save(design, 'surfaces.stl', stlFile(bodies), 'model/stl'));
   const gap = size('Gap around controls', 'gap', [0, 5], 'The least one. It grows with the chord, so that the hinge stays straight.');
   const airfoils = el('div', { className: 'export-row' });
 
@@ -90,7 +96,7 @@ export function openExport(design: Design, onSheet: () => void): void {
         'div',
         {},
         ...[...used].map(([name, airfoil]) =>
-          button(`${name} .dat`, () => download({ name }, 'airfoil.dat', datFile(name, contourOf(airfoil)), 'text/plain')),
+          button(`${name} .dat`, () => save({ name }, 'airfoil.dat', datFile(name, contourOf(airfoil)), 'text/plain')),
         ),
       ),
     );
@@ -139,6 +145,7 @@ export function openExport(design: Design, onSheet: () => void): void {
         }),
       ),
     ),
+    thanks,
   );
   document.body.append(dialog);
   const view = new SolidsView(scene);
