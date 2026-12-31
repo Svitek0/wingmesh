@@ -2,6 +2,7 @@ import { el } from './dom.ts';
 
 const SOURCE = 'https://github.com/Svitek0/wingmesh';
 const SUPPORT = 'https://buymeacoffee.com/svitek0';
+const EMAIL = 'wingmesh.app@gmail.com';
 
 const link = (label: string, href: string) => el('a', { href, target: '_blank', rel: 'noopener' }, label);
 
@@ -17,6 +18,8 @@ export function createAbout(): HTMLElement {
     link('Source code', SOURCE),
     link('Report a problem', `${SOURCE}/issues`),
     link('Buy me a coffee', SUPPORT),
+    // The address itself, so that it can be copied where no mail program opens.
+    el('a', { href: `mailto:${EMAIL}` }, EMAIL),
     el('span', {}, 'Vibecoded with AI.'),
   );
 }
